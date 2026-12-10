@@ -9,7 +9,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 
@@ -79,20 +79,20 @@ class HostCapabilityCache(ABC):
 
     async def aget(self, host_key: str) -> HostCapability | None:
         """Retrieve capability for host_key asynchronously."""
-        res = self.get(host_key)
+        res: Any = self.get(host_key)
         if inspect.isawaitable(res):
-            return await res
-        return res
+            return cast(HostCapability | None, await res)
+        return cast(HostCapability | None, res)
 
     async def aset(self, host_key: str, capability: HostCapability) -> None:
         """Store capability for host_key asynchronously."""
-        res = self.set(host_key, capability)
+        res: Any = self.set(host_key, capability)
         if inspect.isawaitable(res):
             await res
 
     async def aclear(self) -> None:
         """Clear all cached host capabilities asynchronously."""
-        res = self.clear()
+        res: Any = self.clear()
         if inspect.isawaitable(res):
             await res
 

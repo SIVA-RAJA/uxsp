@@ -132,12 +132,13 @@ async def _async_iter_chunks_from_source(
         finally:
             await asyncio.to_thread(f.close)
 
-    elif hasattr(source, "read") and callable(source.read):
+    elif callable(getattr(source, "read", None)):
+        reader: Any = source
         while True:
-            chunk = await asyncio.to_thread(source.read, chunk_size)
-            if not chunk:
+            raw_chunk: bytes = await asyncio.to_thread(reader.read, chunk_size)
+            if not raw_chunk:
                 break
-            yield chunk
+            yield raw_chunk
 
     elif isinstance(source, AsyncIterable):
         async for chunk_item in source:

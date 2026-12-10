@@ -448,6 +448,7 @@ def hybrid_verify(
     EnvelopeValidationError if the signature fields contain invalid hex or
     the sender_public_keys dict is missing required entries.
     """
+    pqc_sig_bytes: bytes = b""
     try:
         classical_sig_bytes = bytes.fromhex(signatures["classical_sig"])
         if not allow_classical_only:

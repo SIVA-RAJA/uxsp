@@ -7,7 +7,14 @@ from typing import Any
 from uxsp.core.chunking import create_chunked_transfer, reassemble_chunked_transfer
 from uxsp.core.envelope import Envelope, EnvelopeExpiredError
 from uxsp.core.identity import CardExpiredError, CardRevokedError, Identity, PublicCard
-from uxsp.core.replay import DuplicateNonceError, FutureEnvelopeError, StaleEnvelopeError
+from uxsp.core.nonce import NonceStore
+from uxsp.core.replay import (
+    DefaultReplayGuard,
+    DuplicateNonceError,
+    FutureEnvelopeError,
+    ReplayGuard,
+    StaleEnvelopeError,
+)
 from uxsp.core.signing import SignedCard
 from uxsp.crypto.hybrid import EnvelopeValidationError
 from uxsp.crypto.symmetric import decrypt, encrypt
@@ -134,16 +141,37 @@ class FreshnessOnlyReplayGuard:
     atomically via AsyncNonceStore.check_and_mark().
     """
 
-    def __init__(self, guard: Any) -> None:
+    def __init__(self, guard: ReplayGuard) -> None:
         self._guard = guard
-        self.window_seconds = guard.window_seconds
-        self.clock_skew = guard.clock_skew
 
-    def precheck(self, e: Any) -> None:
-        self._guard.check_freshness(e)
+    @property
+    def store(self) -> NonceStore:  # pragma: no cover
+        return self._guard.store
 
-    def commit(self, e: Any) -> None:
+    @property
+    def window_seconds(self) -> int:
+        return self._guard.window_seconds
+
+    @property
+    def clock_skew(self) -> int:
+        return self._guard.clock_skew
+
+    def check_freshness(self, envelope: dict[str, Any] | Envelope) -> None:  # pragma: no cover
+        self._guard.check_freshness(envelope)
+
+    def precheck(self, envelope: dict[str, Any] | Envelope) -> None:
+        self._guard.check_freshness(envelope)
+
+    def commit(self, envelope: dict[str, Any] | Envelope) -> None:
         pass
+
+    def check_and_commit(self, envelope: dict[str, Any] | Envelope) -> None:  # pragma: no cover
+        self._guard.check_freshness(envelope)
+
+    def check_and_open(  # pragma: no cover
+        self, envelope: dict[str, Any] | Envelope, recipient_identity: Any, sender_card: Any
+    ) -> bytes:
+        return self._guard.check_and_open(envelope, recipient_identity, sender_card)
 
 
 async def _check_async_replay(guard: Any, nonce: str) -> None:
@@ -217,7 +245,8 @@ async def async_secure_receive_payload(
             # Async Replay Check
             if isinstance(guard._store, AsyncNonceStore):
                 await _check_async_replay(guard, env.envelope_nonce)
-                payload_bytes = receiver_obj.open_from(env, peer_card, replay_guard=FreshnessOnlyReplayGuard(guard))
+                freshness_guard: DefaultReplayGuard = FreshnessOnlyReplayGuard(guard)
+                payload_bytes = receiver_obj.open_from(env, peer_card, replay_guard=freshness_guard)
             else:
                 payload_bytes = receiver_obj.open_from(env, peer_card, replay_guard=guard)
 
@@ -233,7 +262,8 @@ async def async_secure_receive_payload(
             # Async Replay Check
             if isinstance(guard._store, AsyncNonceStore):
                 await _check_async_replay(guard, env.envelope_nonce)
-                session_key_bytes = receiver_obj.open_from(env, peer_card, replay_guard=FreshnessOnlyReplayGuard(guard))
+                freshness_guard_chunk: DefaultReplayGuard = FreshnessOnlyReplayGuard(guard)
+                session_key_bytes = receiver_obj.open_from(env, peer_card, replay_guard=freshness_guard_chunk)
             else:
                 session_key_bytes = receiver_obj.open_from(env, peer_card, replay_guard=guard)
 
