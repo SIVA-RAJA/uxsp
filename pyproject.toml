@@ -54,80 +54,17 @@ dependencies = [
 
 [project.optional-dependencies]
 
-# ── Core Async (uxsp.aio) ────────────────────────────────────────────────────
-# Built-in to Python stdlib; enables the "aio" extra tag for pip install uxsp[aio]
-aio = []
-
 # ── Storage Backends ─────────────────────────────────────────────────────────
-# pip install uxsp[redis]
 redis    = ["redis >= 4.0.0"]
-# pip install uxsp[postgres]
 postgres = ["psycopg2-binary >= 2.9.0"]
-db       = ["redis >= 4.0.0", "psycopg2-binary >= 2.9.0"]
 
 # ── Web Framework Integrations ───────────────────────────────────────────────
-# pip install uxsp[fastapi]
-fastapi    = ["fastapi >= 0.100.0", "starlette >= 0.27.0", "httpx2 >= 2.12.0"]
-# pip install uxsp[django]
-django     = ["django >= 4.0.0"]
-# pip install uxsp[flask]
-flask      = ["flask >= 2.0.0"]
-frameworks = [
-    "fastapi >= 0.100.0",
-    "starlette >= 0.27.0",
-    "httpx2 >= 2.12.0",
-    "django >= 4.0.0",
-    "flask >= 2.0.0",
-]
+fastapi  = ["fastapi >= 0.100.0", "starlette >= 0.27.0", "httpx2 >= 2.12.0"]
+django   = ["django >= 4.0.0"]
+flask    = ["flask >= 2.0.0"]
 
-# ── Multi-Extra Combinations (supported directly via pip syntax) ─────────────
-# pip install "uxsp[aio, django]"              -> uxsp.secure + uxsp.aio + Django
-# pip install "uxsp[aio, postgres]"            -> uxsp.secure + uxsp.aio + Postgres
-# pip install "uxsp[aio, redis]"               -> uxsp.secure + uxsp.aio + Redis
-# pip install "uxsp[aio, django, postgres]"    -> uxsp.secure + uxsp.aio + Django + Postgres
-# pip install "uxsp[aio, django, redis]"       -> uxsp.secure + uxsp.aio + Django + Redis
-
-# ── Pre-Composed Full Stacks (includes framework + redis + postgres) ─────────
-# pip install uxsp[all-django]
-all-django = [
-    "django >= 4.0.0",
-    "redis >= 4.0.0",
-    "psycopg2-binary >= 2.9.0",
-]
-# pip install uxsp[all-flask]
-all-flask = [
-    "flask >= 2.0.0",
-    "redis >= 4.0.0",
-    "psycopg2-binary >= 2.9.0",
-]
-# pip install uxsp[all-fastapi]
-all-fastapi = [
-    "fastapi >= 0.100.0",
-    "starlette >= 0.27.0",
-    "httpx2 >= 2.12.0",
-    "redis >= 4.0.0",
-    "psycopg2-binary >= 2.9.0",
-]
-
-# ── Dynamic Application Security Testing (DAST) ──────────────────────────────
-# pip install uxsp[dast]
-dast = [
-    "uvicorn >= 0.28.0",
-    "schemathesis >= 3.25.0",
-]
-
-# ── All Optional Dependencies ────────────────────────────────────────────────
-# pip install uxsp[all]
+# ── All Optional Integrations ────────────────────────────────────────────────
 all = [
-    "fastapi >= 0.100.0",
-    "starlette >= 0.27.0",
-    "httpx2 >= 2.12.0",
-    "django >= 4.0.0",
-    "flask >= 2.0.0",
-    "redis >= 4.0.0",
-    "psycopg2-binary >= 2.9.0",
-]
-full = [
     "fastapi >= 0.100.0",
     "starlette >= 0.27.0",
     "httpx2 >= 2.12.0",
@@ -151,13 +88,6 @@ dev = [
     "uvicorn         >= 0.28.0",
     "schemathesis    >= 3.25.0",
     "setuptools      >= 84.1.0",
-]
-
-# Documentation build.
-docs = [
-    "Sphinx                    == 9.1.0",
-    "furo                      == 2025.12.19",
-    "sphinx-autodoc-typehints  == 3.10.2",
 ]
 
 [project.urls]

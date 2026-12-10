@@ -23,6 +23,7 @@ Security Context:
 from __future__ import annotations
 
 from uxsp.core.identity import PublicCard
+from uxsp.core.signing import SignedCard
 from uxsp.secure._context import _GLOBAL_CONTEXT
 from uxsp.storage.keystore import KeyStore
 
@@ -35,7 +36,7 @@ def resolve_peer_card(keystore: KeyStore | None, sender_id: str) -> PublicCard |
     if keystore is not None:
         card = keystore.public_card(sender_id) if hasattr(keystore, "public_card") else keystore.get(sender_id)
         if card is not None:
-            return card.card if hasattr(card, "card") else card
+            return card.card if isinstance(card, SignedCard) else card
     try:
         return _GLOBAL_CONTEXT.get_peer(sender_id)
     except Exception:

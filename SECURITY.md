@@ -207,11 +207,11 @@ pytest tests/test_dast_security.py -v
 
 ### CI/CD Security Pipeline
 
-Every pull request and push to the `main` branch triggers automated security workflows:
+Every release tag push (`v*`) and manual workflow dispatch triggers automated security pipelines:
 - **SAST Pipeline ([`.github/workflows/sast.yml`](.github/workflows/sast.yml))**: CodeQL, Bandit, Ruff, Semgrep, Gitleaks, and dependency audits.
 - **DAST Pipeline ([`.github/workflows/dast.yml`](.github/workflows/dast.yml))**: Spins up reference UXSP target server, executes the dynamic attack suite, runs property-based Schemathesis fuzzing, and performs OWASP ZAP API scans.
 - **SARIF Integration:** Bandit, Semgrep, and CodeQL results are automatically converted to SARIF format and ingested into GitHub's **Security > Code Scanning Alerts** dashboard.
-- **Fail-Safe Gate:** Any High or Critical SAST/DAST finding blocks pull request merging until remediated.
+- **Fail-Safe Gate:** Any High or Critical SAST/DAST finding blocks releases until remediated.
 - **Weekly Cron Audit:** The pipeline executes every Monday at 02:00 UTC to catch newly disclosed CVEs in dependencies even when code has not changed.
 
 ### False Positive & Suppression Policy

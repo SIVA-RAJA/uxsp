@@ -25,12 +25,13 @@ def _iter_chunks_from_source(
                 if not chunk:
                     break
                 yield chunk
-    elif hasattr(source, "read") and callable(source.read):
+    elif callable(getattr(source, "read", None)):
+        reader: Any = source
         while True:
-            chunk = source.read(chunk_size)
-            if not chunk:
+            raw_chunk: bytes = reader.read(chunk_size)
+            if not raw_chunk:
                 break
-            yield chunk
+            yield raw_chunk
     elif isinstance(source, Iterable):
         for item in source:
             if item:

@@ -31,7 +31,7 @@ import functools
 import json
 import logging
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, cast
 
 from uxsp.contrib import resolve_peer_card
 from uxsp.core.identity import Identity
@@ -46,6 +46,7 @@ from uxsp.storage.keystore import KeyStore
 try:
     from django.conf import settings
     from django.http import HttpRequest, HttpResponse, JsonResponse
+    from django.http.response import HttpResponseBase
 except ImportError as err:  # pragma: no cover
     raise ImportError(
         "Django is required to use uxsp.contrib.django. "
@@ -82,7 +83,7 @@ class UXSPDjangoMiddleware:
         the client to resolve the server's public keys for envelope decryption.
     """
 
-    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]) -> None:
         self.get_response = get_response
         self.max_response_size: int = getattr(settings, "UXSP_MAX_RESPONSE_SIZE", 16 * 1024 * 1024)
         self.max_request_size: int = getattr(settings, "UXSP_MAX_REQUEST_SIZE", 16 * 1024 * 1024)
@@ -105,21 +106,22 @@ class UXSPDjangoMiddleware:
             return self.identity
         return _GLOBAL_CONTEXT.get_identity()
 
-    def __call__(self, request: HttpRequest) -> HttpResponse:
+    def __call__(self, request: HttpRequest) -> HttpResponseBase:
         path = request.path
         if any(path.startswith(exc) for exc in self.exclude_paths):
             return self.get_response(request)
 
         # Initialize UXSP request attributes
-        request.uxsp_encrypted = False
-        request.uxsp_payload = None
-        request.uxsp_sender_id = None
-        request.uxsp_sender_card = None
-        request.uxsp_negotiated = None
+        req: Any = request
+        req.uxsp_encrypted = False
+        req.uxsp_payload = None
+        req.uxsp_sender_id = None
+        req.uxsp_sender_card = None
+        req.uxsp_negotiated = None
 
         sec_support = request.META.get("HTTP_SEC_UXSP_SUPPORT")
         if sec_support:
-            request.uxsp_negotiated = negotiate_protocol(sec_support) or DEFAULT_UXSP_SELECTED
+            req.uxsp_negotiated = negotiate_protocol(sec_support) or DEFAULT_UXSP_SELECTED
 
         header_pkg = request.META.get("HTTP_X_UXSP_PACKAGE")
         header_sender = request.META.get("HTTP_X_UXSP_SENDER")
@@ -193,10 +195,10 @@ class UXSPDjangoMiddleware:
                 else:
                     parsed_payload = received_item
 
-                request.uxsp_encrypted = True
-                request.uxsp_payload = parsed_payload
-                request.uxsp_sender_id = sender_id
-                request.uxsp_sender_card = sender_card
+                req.uxsp_encrypted = True
+                req.uxsp_payload = parsed_payload
+                req.uxsp_sender_id = sender_id
+                req.uxsp_sender_card = sender_card
 
                 if isinstance(parsed_payload, (dict, list)):
                     request._body = json.dumps(parsed_payload).encode("utf-8")
@@ -227,8 +229,10 @@ class UXSPDjangoMiddleware:
         if should_encrypt and sender_card is not None:
             from django.http import StreamingHttpResponse
             if getattr(response, "streaming", False):
+                stream_resp = cast(Any, response)
+
                 def encrypt_stream():  # type: ignore[no-untyped-def]
-                    for chunk in response.streaming_content:
+                    for chunk in stream_resp.streaming_content:
                         if not chunk:
                             continue  # pragma: no cover
                         out_pkg = Send(
@@ -239,7 +243,7 @@ class UXSPDjangoMiddleware:
                         )
                         yield out_pkg.to_json().encode("utf-8") + b"\n"
 
-                encrypted_response = StreamingHttpResponse(
+                encrypted_response: HttpResponseBase = StreamingHttpResponse(
                     encrypt_stream(),  # type: ignore[no-untyped-call]
                     status=response.status_code,
                     content_type="application/x-ndjson"
@@ -255,7 +259,7 @@ class UXSPDjangoMiddleware:
                     encrypted_response[HEADER_SEC_UXSP_SELECTED] = selected
                 return encrypted_response
 
-            content = response.content
+            content = cast(HttpResponse, response).content
             if len(content) > self.max_response_size:
                 raise ValueError(f"Response exceeds max_response_size of {self.max_response_size} bytes. Use StreamingHttpResponse.")
             try:
@@ -288,7 +292,7 @@ class UXSPDjangoMiddleware:
 
 def protect_view(
     server_identity: Identity | Callable[[], Identity] | None = None,
-) -> Callable[[Callable[..., HttpResponse]], Callable[..., HttpResponse]]:
+) -> Callable[[Callable[..., HttpResponseBase]], Callable[..., HttpResponseBase]]:
     """
     View decorator for Django view functions requiring UXSP protection.
 
@@ -299,12 +303,12 @@ def protect_view(
             return JsonResponse({"received": data})
     """
 
-    def decorator(view_func: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    def decorator(view_func: Callable[..., HttpResponseBase]) -> Callable[..., HttpResponseBase]:
         @functools.wraps(view_func)
-        def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
             if not hasattr(request, "uxsp_encrypted"):
                 raise RuntimeError("@protect_view decorator requires UXSPDjangoMiddleware to be installed.")
-            request.uxsp_force_encrypt = True
+            cast(Any, request).uxsp_force_encrypt = True
             return view_func(request, *args, **kwargs)
 
         return wrapper
