@@ -66,7 +66,7 @@ class UXSPClient:
             self._http_client = http_client
             self._owns_client = False
         elif httpx is not None:
-            self._http_client = httpx.Client(timeout=timeout, follow_redirects=True)
+            self._http_client = httpx.Client(timeout=timeout, follow_redirects=False)
             self._owns_client = True
         else:
             self._http_client = None
@@ -150,6 +150,9 @@ class UXSPClient:
         timeout: float,
     ) -> tuple[int, dict[str, str], bytes]:
         """Execute low-level HTTP request using httpx or urllib."""
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise ValueError(f"Unsupported URL scheme in '{url}'. Only HTTP and HTTPS are allowed.")
+
         if self._http_client is not None:
             resp = self._http_client.request(
                 method=method,
@@ -162,8 +165,6 @@ class UXSPClient:
             return resp.status_code, resp_headers, resp.content
 
         # Fallback to urllib.request
-        if not (url.startswith("http://") or url.startswith("https://")):
-            raise ValueError(f"Unsupported URL scheme in '{url}'. Only HTTP and HTTPS are allowed.")
         req = urllib.request.Request(url, data=content, headers=headers, method=method)  # nosec B310  # noqa: S310
         try:
             with urllib.request.urlopen(req, timeout=timeout) as response:  # nosec B310  # noqa: S310
@@ -187,18 +188,34 @@ class UXSPClient:
         headers: Mapping[str, str] | None = None,
         peer_id: str | None = None,
         peer_card: PublicCard | Identity | None = None,
+        peer: PublicCard | Identity | str | None = None,
         allow_fallback: bool | None = None,
         force_uxsp: bool | None = None,
+        force_plain: bool = False,
         timeout: float | None = None,
     ) -> UXSPResponse:
         """
         Smart fetch with automatic protocol probing, caching, and fallback.
         """
+        if peer is not None:
+            if isinstance(peer, str):
+                peer_id = peer_id or peer
+            else:
+                peer_card = peer_card or peer
+
         actual_json = json if json is not None else json_data
         allow_fb = self.allow_fallback if allow_fallback is None else allow_fallback
         force_u = self.force_uxsp if force_uxsp is None else force_uxsp
         t_out = self.timeout if timeout is None else timeout
         hdrs = dict(headers or {})
+
+        if force_plain and force_u:
+            raise UXSPClientError("Cannot specify both force_uxsp=True and force_plain=True.")
+
+        if force_plain:
+            return self._send_plain(
+                method, url, data=data, json_data=actual_json, headers=hdrs, timeout=t_out
+            )
 
         host_key = normalize_host_key(url)
         cap = self.cache.get(host_key)
@@ -212,12 +229,16 @@ class UXSPClient:
 
         # ── Case 1: Host is known HTTPS-only ──────────────────────────────────
         if cap is not None and not cap.supports_uxsp:
+            if not allow_fb:
+                raise ProtocolFallbackError(
+                    f"Host '{host_key}' does not support UXSP and allow_fallback=False."
+                )
             return self._send_plain(
                 method, url, data=data, json_data=actual_json, headers=hdrs, timeout=t_out
             )
 
         # ── Case 2: Host supports UXSP and recipient card is resolved ────────
-        should_send_uxsp = (cap is not None and cap.supports_uxsp) or force_u
+        should_send_uxsp = (cap is not None and cap.supports_uxsp) or force_u or (not allow_fb and resolved_card is not None)
         if should_send_uxsp:
             if resolved_card is None:
                 raise UXSPPeerResolutionError(
@@ -233,19 +254,28 @@ class UXSPClient:
                     recipient_card=resolved_card,
                     timeout=t_out,
                     host_key=host_key,
+                    allow_fallback=allow_fb,
+                    force_uxsp=force_u,
                 )
             except Exception as exc:
-                if not allow_fb:
-                    raise
                 if force_u:
+                    if isinstance(exc, ProtocolFallbackError):
+                        raise
                     raise ProtocolFallbackError(
                         f"UXSP request to '{host_key}' failed and force_uxsp is enabled: {exc}"
                     ) from exc
+                if not allow_fb:
+                    raise
                 # Automatic fallback to plain HTTPS
                 resp = self._send_plain(
                     method, url, data=data, json_data=actual_json, headers=hdrs, timeout=t_out
                 )
                 return resp
+
+        if not allow_fb:
+            raise ProtocolFallbackError(
+                f"Host '{host_key}' UXSP capability is unknown and allow_fallback=False."
+            )
 
         # ── Case 3: Unknown host capability / probe request ──────────────────
         # Send initial request with Sec-UXSP-Support probe header
@@ -263,9 +293,7 @@ class UXSPClient:
 
         norm_resp_headers = {k.lower(): v for k, v in resp.headers.items()}
         selected = norm_resp_headers.get(HEADER_SEC_UXSP_SELECTED.lower())
-        server_sender = (
-            norm_resp_headers.get("x-uxsp-sender") or norm_resp_headers.get("x-uxsp-sender")
-        )
+        server_sender = norm_resp_headers.get("x-uxsp-sender")
 
         if selected:
             # Server responded that it supports UXSP!
@@ -330,6 +358,8 @@ class UXSPClient:
         recipient_card: PublicCard,
         timeout: float,
         host_key: str,
+        allow_fallback: bool = True,
+        force_uxsp: bool = False,
     ) -> UXSPResponse:
         sender_ident = self._get_active_identity()
         payload_item = json_data if json_data is not None else (data if data is not None else "")
@@ -388,8 +418,13 @@ class UXSPClient:
                     data=decrypted_data,
                 )
             except Exception as e:
-                if not self.allow_fallback:
+                if not allow_fallback or force_uxsp:
                     raise UXSPClientError(f"Failed to decrypt UXSP response: {e}") from e
+
+        if not allow_fallback or force_uxsp:
+            raise ProtocolFallbackError(
+                f"Host '{host_key}' returned an unencrypted or invalid UXSP response while fallback is disabled."
+            )
 
         return UXSPResponse(
             status_code=status,

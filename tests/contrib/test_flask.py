@@ -373,4 +373,18 @@ def test_flask_middleware_max_request_size_and_content_type(server_identity):
     assert res_ct.status_code == 200
 
 
+def test_flask_protect_route_rejects_plaintext_in_hybrid_mode(server_identity):
+    app = Flask("test_flask_protect_plain")
+    UXSPFlaskMiddleware(app, identity=server_identity, fallback=True)
+
+    @app.route("/api/protected_only", methods=["POST"])
+    @protect_route(server_identity=server_identity)
+    def protected_only():
+        return jsonify({"ok": True})
+
+    res = app.test_client().post("/api/protected_only", json={"plain": "attack"})
+    assert res.status_code == 400
+    assert res.get_json()["error"] == "UXSP Encryption Required"
+
+
 

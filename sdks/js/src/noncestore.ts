@@ -23,8 +23,6 @@ export class MemoryNonceStore extends NonceStore {
     for (const [nonce, expiresAt] of this.seen.entries()) {
       if (now >= expiresAt) {
         this.seen.delete(nonce);
-      } else {
-        break;
       }
     }
   }

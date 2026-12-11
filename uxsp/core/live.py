@@ -94,12 +94,27 @@ class LiveSession:
         if expected_seq is not None and expected_seq <= self._last_seq:
             raise ReplayError("Frame replay detected")
 
-        while self.epoch < epoch:  # pragma: no cover
-            self._ratchet_key()
+        if epoch < self.epoch:
+            raise ValueError("Stale frame epoch rejected.")
+        if epoch - self.epoch > 16:
+            raise ValueError("Frame epoch jump exceeds maximum allowed window.")
+
+        candidate_key = self.key
+        candidate_epoch = self.epoch
+        ratcheted = False
+        while candidate_epoch < epoch:
+            candidate_key = derive_key(candidate_key, info=b"UXSP-live-ratchet", length=32)
+            candidate_epoch += 1
+            ratcheted = True
 
         epoch_bytes = struct.pack(">H", epoch)
         ad = bytes(self.session_id_bytes) + epoch_bytes + bytes(metadata)
-        decrypted = decrypt(bytes(ciphertext), bytes(nonce), self.key, associated_data=ad)
+        decrypted = decrypt(bytes(ciphertext), bytes(nonce), candidate_key, associated_data=ad)
+
+        if ratcheted:
+            self.key = candidate_key
+            self.epoch = candidate_epoch
+            self._frame_count = 0
 
         if expected_seq is not None:
             self._last_seq = expected_seq

@@ -174,12 +174,19 @@ class FreshnessOnlyReplayGuard:
         return self._guard.check_and_open(envelope, recipient_identity, sender_card)
 
 
-async def _check_async_replay(guard: Any, nonce: str) -> None:
+async def _precheck_async_replay(guard: Any, nonce: str) -> None:
     from uxsp.core.envelope import EnvelopeExpiredError
+    if await guard._store.is_seen(nonce):
+        raise EnvelopeExpiredError("Replay detected (async).")
+
+
+async def _commit_async_replay(guard: Any, nonce: str) -> None:
+    from uxsp.core.envelope import EnvelopeExpiredError
+    ttl = int(guard.window_seconds + guard.clock_skew)
     if hasattr(guard._store, "check_and_mark"):
-        valid = await guard._store.check_and_mark(nonce, ttl_seconds=guard.window_seconds)
+        valid = await guard._store.check_and_mark(nonce, ttl_seconds=ttl)
     else:
-        valid = await guard._store.mark_used(nonce, ttl_seconds=guard.window_seconds)
+        valid = await guard._store.mark_used(nonce, ttl_seconds=ttl)
     if not valid:
         raise EnvelopeExpiredError("Replay detected (async).")
 
@@ -242,11 +249,12 @@ async def async_secure_receive_payload(
                 raise SecureReceiveError("Package is marked non-chunked but missing envelope.")
             env = Envelope.from_dict(package.envelope)
 
-            # Async Replay Check
+            # Async Replay Check: precheck before verify, commit only after signature & decryption succeed
             if isinstance(guard._store, AsyncNonceStore):
-                await _check_async_replay(guard, env.envelope_nonce)
+                await _precheck_async_replay(guard, env.envelope_nonce)
                 freshness_guard: DefaultReplayGuard = FreshnessOnlyReplayGuard(guard)
                 payload_bytes = receiver_obj.open_from(env, peer_card, replay_guard=freshness_guard)
+                await _commit_async_replay(guard, env.envelope_nonce)
             else:
                 payload_bytes = receiver_obj.open_from(env, peer_card, replay_guard=guard)
 
@@ -259,11 +267,12 @@ async def async_secure_receive_payload(
 
             env = Envelope.from_dict(package.envelope)
 
-            # Async Replay Check
+            # Async Replay Check: precheck before verify, commit only after signature & decryption succeed
             if isinstance(guard._store, AsyncNonceStore):
-                await _check_async_replay(guard, env.envelope_nonce)
+                await _precheck_async_replay(guard, env.envelope_nonce)
                 freshness_guard_chunk: DefaultReplayGuard = FreshnessOnlyReplayGuard(guard)
                 session_key_bytes = receiver_obj.open_from(env, peer_card, replay_guard=freshness_guard_chunk)
+                await _commit_async_replay(guard, env.envelope_nonce)
             else:
                 session_key_bytes = receiver_obj.open_from(env, peer_card, replay_guard=guard)
 

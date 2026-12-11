@@ -1,6 +1,6 @@
 # UXSP Protocol Specification
 
-**Version**: 1.3.2 (`UXSP-1`)
+**Version**: 1.4.0 (`UXSP-1`)
 
 This document specifies the cryptographic primitives, canonical encoding, identity model, replay protection, handshake, and session lifecycle implemented by UXSP.
 

@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.0] - 2026-12-11
+
+### Milestone: Full-Stack Security Hardening, Protocol Downgrade & DoS Defenses, Packaging Streamlining, and JS/TS SDK Parity
+
+UXSP 1.4.0 delivers a comprehensive end-to-end security audit across both the Python framework (`uxsp`) and the JavaScript/TypeScript SDK (`@siva_raja/uxsp`), closes subtle protocol downgrade/DoS/replay edge cases, streamlines packaging extras and documentation, fixes CLI & CI/CD workflows, and maintains verified **100% statement test coverage** with zero warnings across `ruff`, `mypy`, `pyright`, and `bandit`.
+
+### Security
+
+- **WebSocket Session Hardening (`uxsp.transport.websocket` & `sdks/js/src/websocket.ts`)**:
+  - Fixed unauthenticated session teardown DoS in `handle_close()` / `handleClose()`: unauthenticated, malformed, or tampered `UXSP-CLOSE` frames are now rejected without revoking active sessions.
+  - Added `NonceStore` replay protection and strict field validation (`last_seq`, `nonce`, `auth_tag`) to `UXSP-RESUME` and `UXSP-RESUME-ACK` handlers (`handle_resume` / `complete_resume` and JS equivalents).
+  - Rejected unencrypted or tampered `PING` frames during active sessions in JS `UXSPWebSocket.pong()`.
+- **Live Streaming Epoch Ratchet DoS Defense (`uxsp.core.live`)**:
+  - `LiveSession.decrypt_frame()` now rejects stale or excessive frame epochs (`epoch < self.epoch` or `epoch - self.epoch > 16`) and derives candidate ratcheted keys locally, mutating session key/epoch state only after AES-256-GCM tag verification succeeds.
+- **Session Concurrency & Desync Prevention (`uxsp.core.session`, `sdks/js/src/session.ts`)**:
+  - `Session.encrypt()` now copies `_send_key` atomically under `self._lock` and scrubs the snapshot in a `finally` block so concurrent `revoke()` calls cannot encrypt with zeroized key bytes.
+  - Added active-state validation to `compute_auth_tag()` and strict `str` validation to `verify_auth_tag()`.
+  - Fixed JS `Session.decrypt()` so failed AES-GCM authentication never advances `_recvSeq` or sliding-window state.
+- **Pre-Authentication Nonce Exhaustion Fixes (`uxsp.aio._engine`, `uxsp.core.rate_limit`)**:
+  - Updated `async_secure_receive_payload()` to pre-check `is_seen` before `open_from()` and commit nonces to `AsyncNonceStore` (with `window_seconds + clock_skew` TTL) only after signature verification and AEAD decryption pass.
+  - Updated `AsyncGuardedHandshake.respond()` to verify signatures via `Handshake.respond()` before committing nonces, and corrected `supported_versions` handling (`"1.0"`, `"1.1"`, `"1.2"` without `bool == int` coercion).
+- **Web Middleware `@protect` Enforcement (`uxsp.contrib`)**:
+  - Fixed `@protect`, `@protect_view`, and `@protect_route` decorators across FastAPI, Django, and Flask to reject unencrypted plaintext requests (HTTP `400`) even when middleware is configured with `fallback=True`.
+- **HTTP Client Downgrade & Redirect Hardening (`uxsp.client`, `sdks/js/src/fetch.ts`)**:
+  - Disabled automatic redirects (`follow_redirects=False`) on internal `httpx` clients and applied HTTP/HTTPS URL scheme validation across both `httpx` and `urllib` transports.
+  - Passed effective `allow_fallback` and `force_uxsp` flags through `_send_uxsp()`, blocking plaintext responses and decryption-error fallback when `force_uxsp=True` or `allow_fallback=False`.
+  - Fixed JS `uxspFetch` / `createUXSPFetch()` to validate URL schemes, enforce encrypted response bodies under `force-uxsp`, avoid double-reading response streams, and wire `peerRegistry` / `secUxspSupport`.
+- **JS SDK Cryptographic & Integrity Hardening (`sdks/js/src/`)**:
+  - `decodeHex()` now rejects non-hex input strictly instead of silently coercing invalid bytes to `0`.
+  - `seal()` / `openSeal()` enforce `PublicCard.is_revoked`, `PublicCard.valid_until`, `UXSP-1` version checks, integer timestamps, and TTL-aware nonce expiry.
+  - `Handshake` rejects empty `pqc_sig` downgrades when PQC keys are present.
+  - `UXSPClient.openEncryptedPackage()` validates full `UXSP-CHUNK-1` headers without swallowing SHA-256 tamper errors.
+  - `argon2idVerify()` and `MemoryNonceStore.evictExpired()` enforce iteration bounds and full expired-key cleanup.
+
+### Added & Changed
+
+- **JS/TS SDK Typed Dispatcher Parity (`sdks/js/src/dispatch.ts`)**:
+  - Added `SendLocation`/`ReceiveLocation`, `SendContact`/`ReceiveContact`, `SendHTML`/`ReceiveHTML`, `SendPhoto`/`ReceivePhoto`, `SendAudio`/`ReceiveAudio`, `SendVideo`/`ReceiveVideo`, `SendDocument`/`ReceiveDocument`, `SendArchive`/`ReceiveArchive`, `SendPDF`/`ReceivePDF`, and `SendVoice`/`ReceiveVoice`.
+  - Updated `sdks/js/README.md` examples to match actual exported TypeScript APIs.
+- **Streamlined Packaging & Docs (`pyproject.toml`, `README.md`, `docs/`, `tutorial/`)**:
+  - Simplified optional installation extras to `redis`, `postgres`, `fastapi`, `django`, `flask`, `all`, and `dev`, and removed redundant documentation while retaining concise core references and tutorials.
+- **CLI & Wire Helpers (`uxsp.cli`, `uxsp.secure._package`)**:
+  - Added `SecurePackage.serialize()` / `deserialize()` and fixed CLI `secure`, `stream`, `live`, and `curl --plain-only` execution paths.
+- **Static Type Checking & CI/CD Workflows (`.github/workflows/`)**:
+  - Resolved all 24 `pyright` type errors across `uxsp/` and added `pyright` to CI linting in `publish.yml`.
+  - Hardened `publish-npm` with idempotent version checking and clear OIDC Trusted Publisher diagnostics, improved `dast.yml` server readiness checks and Docker host targeting for OWASP ZAP, and updated `sast.yml` dependency installation.
+- **Policy & Ignore Rules (`SECURITY.md`, `.gitignore`, `sdks/js/.gitignore`)**:
+  - Updated `SECURITY.md` to reflect a rolling single-latest-release support model (`1.4.x`) and updated WebSocket `CLOSE` / CRL documentation.
+  - Updated `.gitignore` to exclude transient test outputs (`downloads/`, SARIF/ZAP artifacts, `*.tgz`, `sdks/js/.coverage`).
+- **Version Bump**: Upgraded Python (`uxsp`) and JS/TS SDK (`@siva_raja/uxsp`) version to `1.4.0`.
+
+---
+
 ## [1.3.2] - 2026-10-24
 
 ### Milestone: Enterprise Static Application Security Testing (SAST), Vulnerability Remediation, and Supply-Chain Hardening

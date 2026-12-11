@@ -114,9 +114,15 @@ jobs:
 
       - name: Start Reference UXSP Server
         run: |
-          python scripts/dast_server.py --port 8899 &
-          sleep 3
-          curl -f http://127.0.0.1:8899/api/public/health
+          nohup python scripts/dast_server.py --port 8899 > dast-server.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:8899/api/public/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat dast-server.log || true
+          exit 1
 
       - name: Run Schemathesis Dynamic Fuzzer
         run: |
@@ -181,15 +187,27 @@ jobs:
           pip install -e ".[all,dev]"
 
       - name: Start Reference UXSP Server
+        id: dast_server
         run: |
-          python scripts/dast_server.py --port 8899 &
-          sleep 3
-          curl -f http://127.0.0.1:8899/api/public/health
+          DOCKER_HOST_IP=$(ip -4 addr show docker0 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 || true)
+          if [ -z "$DOCKER_HOST_IP" ]; then
+            DOCKER_HOST_IP="172.17.0.1"
+          fi
+          echo "host_ip=${DOCKER_HOST_IP}" >> "$GITHUB_OUTPUT"
+          nohup python scripts/dast_server.py --host 0.0.0.0 --port 8899 > dast-zap-server.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -sf "http://${DOCKER_HOST_IP}:8899/api/public/health"; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat dast-zap-server.log || true
+          exit 1
 
       - name: Run OWASP ZAP API Scan
         uses: zaproxy/action-api-scan@v0.9.0
         with:
-          target: 'http://127.0.0.1:8899/openapi.json'
+          target: 'http://${{ steps.dast_server.outputs.host_ip }}:8899/openapi.json'
           format: openapi
           fail_action: false
           allow_issue_writing: false
@@ -199,6 +217,7 @@ jobs:
         if: always()
         with:
           name: zap-scan-report
+          if-no-files-found: ignore
           path: |
             report_html.html
             report_json.json

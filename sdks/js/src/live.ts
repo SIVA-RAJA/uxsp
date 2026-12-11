@@ -255,9 +255,11 @@ export class LiveVoiceSession extends LiveSession {
 
       if (parsed.extra && typeof parsed.extra === "string") {
         const hex = parsed.extra;
-        const match = hex.match(/.{1,2}/g);
-        if (match) {
-          audioMeta.extraBytes = new Uint8Array(match.map((byte: string) => parseInt(byte, 16)));
+        if (hex.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(hex)) {
+          const match = hex.match(/.{2}/g);
+          if (match) {
+            audioMeta.extraBytes = new Uint8Array(match.map((byte: string) => parseInt(byte, 16)));
+          }
         }
       }
 

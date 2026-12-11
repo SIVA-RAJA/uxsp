@@ -244,3 +244,134 @@ export async function ReceiveFile(
 ): Promise<{ data: Uint8Array; filename: string; contentType: string; metadata: Record<string, unknown> }> {
   return await Receive(packageInput, options);
 }
+
+export async function SendLocation(
+  recipient: PublicCard | string,
+  latitude: number,
+  longitude: number,
+  label?: string,
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await Send(recipient, { latitude, longitude, ...(label ? { label } : {}) }, { ...options, dataType: "JSON" });
+}
+
+export async function ReceiveLocation(
+  packageInput: SecurePackage | string,
+  options?: ReceiveOptions
+): Promise<{ latitude: number; longitude: number; label?: string }> {
+  return await Receive(packageInput, options);
+}
+
+export async function SendContact(
+  recipient: PublicCard | string,
+  contact: { name: string; phone?: string; email?: string; [key: string]: unknown },
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await Send(recipient, contact, { ...options, dataType: "JSON" });
+}
+
+export async function ReceiveContact<T = { name: string; phone?: string; email?: string; [key: string]: unknown }>(
+  packageInput: SecurePackage | string,
+  options?: ReceiveOptions
+): Promise<T> {
+  return await Receive<T>(packageInput, options);
+}
+
+export async function SendHTML(
+  recipient: PublicCard | string,
+  html: string,
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await Send(recipient, html, { ...options, dataType: "TEXT", contentType: "text/html" });
+}
+
+export async function ReceiveHTML(
+  packageInput: SecurePackage | string,
+  options?: ReceiveOptions
+): Promise<string> {
+  return await Receive<string>(packageInput, options);
+}
+
+export async function SendPhoto(
+  recipient: PublicCard | string,
+  data: Uint8Array,
+  filename: string = "photo.jpg",
+  contentType: string = "image/jpeg",
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await SendFile(recipient, data, filename, contentType, options);
+}
+
+export const ReceivePhoto = ReceiveFile;
+
+export async function SendAudio(
+  recipient: PublicCard | string,
+  data: Uint8Array,
+  filename: string = "audio.mp3",
+  contentType: string = "audio/mpeg",
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await SendFile(recipient, data, filename, contentType, options);
+}
+
+export const ReceiveAudio = ReceiveFile;
+
+export async function SendVideo(
+  recipient: PublicCard | string,
+  data: Uint8Array,
+  filename: string = "video.mp4",
+  contentType: string = "video/mp4",
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await SendFile(recipient, data, filename, contentType, options);
+}
+
+export const ReceiveVideo = ReceiveFile;
+
+export async function SendDocument(
+  recipient: PublicCard | string,
+  data: Uint8Array,
+  filename: string = "document.bin",
+  contentType: string = "application/octet-stream",
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await SendFile(recipient, data, filename, contentType, options);
+}
+
+export const ReceiveDocument = ReceiveFile;
+
+export async function SendArchive(
+  recipient: PublicCard | string,
+  data: Uint8Array,
+  filename: string = "archive.zip",
+  contentType: string = "application/zip",
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await SendFile(recipient, data, filename, contentType, options);
+}
+
+export const ReceiveArchive = ReceiveFile;
+
+export async function SendPDF(
+  recipient: PublicCard | string,
+  data: Uint8Array,
+  filename: string = "document.pdf",
+  contentType: string = "application/pdf",
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await SendFile(recipient, data, filename, contentType, options);
+}
+
+export const ReceivePDF = ReceiveFile;
+
+export async function SendVoice(
+  recipient: PublicCard | string,
+  data: Uint8Array,
+  filename: string = "voice.ogg",
+  contentType: string = "audio/ogg",
+  options?: SendOptions
+): Promise<SecurePackage> {
+  return await SendFile(recipient, data, filename, contentType, options);
+}
+
+export const ReceiveVoice = ReceiveFile;

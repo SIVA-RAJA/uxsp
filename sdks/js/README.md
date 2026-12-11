@@ -77,8 +77,8 @@ Every browser client creates an `Identity` (with private keys) and a public `Pub
 ```ts
 import { Identity } from "@siva_raja/uxsp";
 
-// 1. Generate a new identity for the user
-const alice = await Identity.generate("AliceClient", "client");
+// 1. Create a new identity for the user
+const alice = await Identity.create("AliceClient", "CLIENT");
 
 // 2. Extract Alice's PublicCard (shareable with the backend/peers)
 const aliceCard = alice.publicCard();
@@ -99,35 +99,32 @@ const restored = await Identity.fromEncryptedJson(
 
 ### 2. Drop-In `uxspFetch` (Automatic Protocol Switching & Fallback)
 
-`uxspFetch` is a drop-in replacement for the browser's native `window.fetch`. It automatically probes the destination server:
-- If the server has UXSP middleware $\to$ automatically encrypts the request payload and decrypts the response.
-- If the server is standard REST (e.g., Stripe, public APIs) $\to$ automatically falls back to standard plaintext HTTPS!
+`uxspFetch` (and `createUXSPFetch`) wraps `fetch` with automatic capability detection, client-side encryption, response decryption, and optional fallback:
 
 ```ts
-import { uxspFetch, configureUXSPFetch, Identity } from "@siva_raja/uxsp";
+import { createUXSPFetch, Identity } from "@siva_raja/uxsp";
 
-const alice = await Identity.generate("AliceClient");
+const alice = await Identity.create("AliceClient", "CLIENT");
 
-// Configure default identity and fallback options
-configureUXSPFetch({
+// Create a scoped fetch wrapper with default identity and fallback policy
+const uxspFetch = createUXSPFetch({
   identity: alice,
-  allowFallback: true // Enables progressive web migration
+  allowFallback: true, // Set false for strict zero-trust enforcement
 });
 
-// Example 1: Talking to a UXSP-protected backend (FastAPI / Django / Flask)
-// The request body is automatically encrypted; the response is automatically decrypted!
+// Example 1: Talking to a UXSP-protected backend (with peer PublicCard)
 const secureResponse = await uxspFetch("https://api.myapp.com/v1/checkout", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ item: "Laptop", price: 1200 })
+  body: JSON.stringify({ item: "Laptop", price: 1200 }),
+  peerCard: serverPublicCard,
 });
 
 console.log("Encrypted with Post-Quantum armor?", secureResponse.isEncrypted);
 const data = await secureResponse.json();
 console.log("Decrypted response:", data);
 
-// Example 2: Talking to a legacy third-party API (e.g. GitHub or Stripe)
-// Server does not support UXSP -> uxspFetch seamlessly falls back to standard fetch!
+// Example 2: Talking to a legacy third-party REST endpoint
 const publicResponse = await uxspFetch("https://api.github.com/zen");
 console.log("Encrypted?", publicResponse.isEncrypted); // false
 console.log("Plaintext text:", await publicResponse.text());
@@ -135,28 +132,27 @@ console.log("Plaintext text:", await publicResponse.text());
 
 ---
 
-### 3. High-Level 1-Line Encryption (`SendText` / `ReceiveText`)
+### 3. High-Level 1-Line Encryption (`SendText` / `ReceiveText` & Typed Helpers)
 
-Encrypt messages directly for peer-to-peer or WebSocket dispatch:
+Encrypt messages or typed payloads (`SendText`, `SendJSON`, `SendBinary`, `SendFile`, `SendPhoto`, `SendAudio`, `SendVideo`, `SendDocument`, `SendArchive`, `SendPDF`, `SendVoice`, `SendHTML`, `SendLocation`, `SendContact`) directly:
 
 ```ts
-import { configure, setIdentity, SendText, ReceiveText, Identity } from "@siva_raja/uxsp";
+import { SendText, ReceiveText, Identity } from "@siva_raja/uxsp";
 
-const alice = await Identity.generate("Alice");
-const bob = await Identity.generate("Bob");
+const alice = await Identity.create("Alice");
+const bob = await Identity.create("Bob");
 
 // Alice sends confidential text to Bob
-const packageObj = await SendText({
-  text: "Confidential coordinates: 48.8584° N, 2.2945° E",
-  receiver: bob.publicCard(),
-  sender: alice
-});
+const packageObj = await SendText(
+  bob.publicCard(),
+  "Confidential coordinates: 48.8584° N, 2.2945° E",
+  { sender: alice }
+);
 
 // Bob decrypts the package
-const plainText = await ReceiveText({
-  package: packageObj,
-  sender: alice.publicCard(),
-  receiver: bob
+const plainText = await ReceiveText(packageObj, {
+  senderCard: alice.publicCard(),
+  receiver: bob,
 });
 
 console.log(plainText);
@@ -167,33 +163,33 @@ console.log(plainText);
 
 ### 4. Real-Time Encrypted WebSockets
 
-Secure live bi-directional messaging with monotonic frame sequencing and sliding-window replay protection:
+Secure live bi-directional messaging with monotonic frame sequencing, authenticated session teardown, and sliding-window replay protection:
 
 ```ts
-import { UXSPWebSocket, Identity } from "@siva_raja/uxsp";
+import { UXSPWebSocket, UXSPFrame, FrameType, Identity } from "@siva_raja/uxsp";
 
-const client = await Identity.generate("BrowserUser");
+const client = await Identity.create("BrowserUser");
 const ws = new WebSocket("wss://api.myapp.com/live-stream");
 
-const uxspWs = UXSPWebSocket.asInitiator(client);
+const uxspWs = UXSPWebSocket.asInitiator(client, serverCard);
 
 ws.onopen = async () => {
-  // 1. Complete 3-step mutual Post-Quantum handshake
-  const helloFrame = await uxspWs.createHello();
-  ws.send(JSON.stringify(helloFrame));
+  // 1. Initiate 3-step mutual Post-Quantum handshake
+  const helloFrame = await uxspWs.startHandshake();
+  ws.send(helloFrame.toJson());
 };
 
 ws.onmessage = async (event) => {
-  const frame = JSON.parse(event.data);
+  const frame = UXSPFrame.fromJson(event.data);
 
-  if (frame.type === "HELLO_ACK") {
-    const completeFrame = await uxspWs.handleHelloAck(frame);
-    ws.send(JSON.stringify(completeFrame));
+  if (frame.type === FrameType.HANDSHAKE_ACK) {
+    const completeFrame = await uxspWs.completeHandshake(frame);
+    ws.send(completeFrame.toJson());
     console.log("Secure Post-Quantum Session Established!");
-  } else if (frame.type === "DATA") {
+  } else if (frame.type === FrameType.DATA) {
     // Decrypt real-time data frame
-    const plaintext = await uxspWs.decryptFrame(frame);
-    console.log("Live stream frame received:", plaintext);
+    const plaintext = await uxspWs.decode(frame);
+    console.log("Live stream frame received:", new TextDecoder().decode(plaintext));
   }
 };
 ```
@@ -207,8 +203,8 @@ For custom protocol designers and low-level envelope control:
 ```ts
 import { seal, openSeal, Identity } from "@siva_raja/uxsp";
 
-const alice = await Identity.generate("Alice");
-const bob = await Identity.generate("Bob");
+const alice = await Identity.create("Alice");
+const bob = await Identity.create("Bob");
 
 const rawBytes = new TextEncoder().encode("Low level binary payload");
 

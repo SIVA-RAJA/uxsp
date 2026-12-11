@@ -104,7 +104,7 @@ def test_dast_ciphertext_tampering_fuzzing(hybrid_client: TestClient) -> None:
     assert "envelope" in pkg_dict
     original_ct = pkg_dict["envelope"]["ciphertext"]
     assert len(original_ct) > 5
-    tampered_ct = original_ct[:3] + ("A" if original_ct[3] != "A" else "B") + original_ct[4:]
+    tampered_ct = original_ct[:3] + ("0" if original_ct[3] != "0" else "1") + original_ct[4:]
     pkg_dict["envelope"]["ciphertext"] = tampered_ct
 
     tampered_json = json.dumps(pkg_dict)

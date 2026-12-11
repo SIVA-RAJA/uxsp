@@ -71,7 +71,8 @@ def cli_fetch(args: argparse.Namespace) -> None:
 
     # Configure client
     force_uxsp = bool(getattr(args, "uxsp_only", False))
-    allow_fallback = not force_uxsp and not bool(getattr(args, "plain_only", False))
+    plain_only = bool(getattr(args, "plain_only", False))
+    allow_fallback = not force_uxsp and not plain_only
 
     client = UXSPClient(
         identity=sender_ident,
@@ -84,7 +85,7 @@ def cli_fetch(args: argparse.Namespace) -> None:
         print(f"* Connecting to {parsed_url.netloc} ({parsed_url.scheme.upper()})...", file=sys.stderr)
         if force_uxsp:
             print("* Enforcing UXSP encryption (force_uxsp=True)", file=sys.stderr)
-        elif not allow_fallback:
+        elif plain_only:
             print("* Plain HTTP mode (UXSP negotiation disabled)", file=sys.stderr)
         else:
             print("* Negotiating UXSP (Sec-UXSP-Support: v1.2, ml-kem-768)", file=sys.stderr)
@@ -95,13 +96,16 @@ def cli_fetch(args: argparse.Namespace) -> None:
         print(">", file=sys.stderr)
 
     try:
-        resp: UXSPResponse = client.request(
-            method=method,
-            url=url,
-            headers=headers if headers else None,
-            data=data,
-            peer=peer,
-        )
+        req_kwargs: dict[str, object] = {
+            "method": method,
+            "url": url,
+            "headers": headers if headers else None,
+            "data": data,
+            "peer": peer,
+        }
+        if plain_only:
+            req_kwargs["force_plain"] = True
+        resp: UXSPResponse = client.request(**req_kwargs)  # type: ignore[arg-type]
     except Exception as exc:
         print(f"Error: Request failed: {exc}", file=sys.stderr)
         sys.exit(1)

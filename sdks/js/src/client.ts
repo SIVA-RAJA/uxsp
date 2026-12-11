@@ -99,24 +99,20 @@ export class UXSPClient {
         decryptedSlices.push(decrypted);
       }
 
-      // Check if slices are UXSP-CHUNK-1 wire format
-      if (
-        decryptedSlices[0].length >= 16 &&
-        decryptedSlices[0][0] === 0x55 && // 'U'
-        decryptedSlices[0][1] === 0x58 && // 'X'
-        decryptedSlices[0][2] === 0x53 && // 'S'
-        decryptedSlices[0][3] === 0x50    // 'P'
-      ) {
-        try {
-          const { UXSPChunk, reassembleChunkedTransfer } = await import("./chunking.js");
-          const parsedChunks = [];
-          for (const s of decryptedSlices) {
-            parsedChunks.push(await UXSPChunk.fromBytes(s));
-          }
-          return await reassembleChunkedTransfer(parsedChunks);
-        } catch {
-          // Fall back to plain concatenation if not valid UXSP-CHUNK-1
+      // Check if slices are full 12-byte UXSP-CHUNK-1 wire format
+      const chunkMagic = "UXSP-CHUNK-1";
+      const firstSlice = decryptedSlices[0];
+      const hasChunkMagic =
+        firstSlice.length >= 16 &&
+        chunkMagic.split("").every((ch, idx) => firstSlice[idx] === ch.charCodeAt(0));
+
+      if (hasChunkMagic) {
+        const { UXSPChunk, reassembleChunkedTransfer } = await import("./chunking.js");
+        const parsedChunks = [];
+        for (const s of decryptedSlices) {
+          parsedChunks.push(await UXSPChunk.fromBytes(s));
         }
+        return await reassembleChunkedTransfer(parsedChunks);
       }
 
       let totalLength = 0;
@@ -224,7 +220,7 @@ export class UXSPClient {
   ): Promise<{ pkg: SecurePackage; session: import("./live.js").LiveVoiceSession }> {
     const { LiveVoiceSession } = await import("./live.js");
     const { envelope, session } = await LiveVoiceSession.createVoice(sender, recipientCard, options);
-    const meta = options?.metadata || {};
+    const meta = { ...(options?.metadata || {}) };
     meta.codec = session.codec;
     meta.sample_rate = session.sampleRate;
     meta.channels = session.channels;

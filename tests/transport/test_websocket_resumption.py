@@ -153,3 +153,34 @@ class TestWebSocketSessionResumption:
         with pytest.raises(SessionNotEstablishedError, match="Cannot resume: session not found or expired"):
             ws_bob.handle_resume(resume_frame)
 
+    def test_resume_validation_and_replay_protection(self):
+        ws_alice, ws_bob, _, _ = self._create_established_pair()
+        resume_frame = ws_alice.start_resume()
+
+        # Invalid last_seq in handle_resume / complete_resume
+        bad_seq_frame = UXSPFrame.build(FrameType.RESUME, {**resume_frame.payload, "last_seq": True})
+        with pytest.raises(UXSPWebSocketError, match="Invalid last_seq in RESUME"):
+            ws_bob.handle_resume(bad_seq_frame)
+
+        missing_nonce = UXSPFrame.build(FrameType.RESUME, {**resume_frame.payload, "nonce": ""})
+        with pytest.raises(UXSPWebSocketError, match="Missing or invalid nonce/auth_tag in RESUME"):
+            ws_bob.handle_resume(missing_nonce)
+
+        # Valid handle_resume succeeds once, replay fails
+        resume_ack = ws_bob.handle_resume(resume_frame)
+        with pytest.raises(UXSPWebSocketError, match="Replay detected: RESUME nonce already used"):
+            ws_bob.handle_resume(resume_frame)
+
+        bad_ack_seq = UXSPFrame.build(FrameType.RESUME_ACK, {**resume_ack.payload, "last_seq": -1})
+        with pytest.raises(UXSPWebSocketError, match="Invalid last_seq in RESUME_ACK"):
+            ws_alice.complete_resume(bad_ack_seq)
+
+        missing_ack_tag = UXSPFrame.build(FrameType.RESUME_ACK, {**resume_ack.payload, "auth_tag": ""})
+        with pytest.raises(UXSPWebSocketError, match="Missing or invalid nonce/auth_tag in RESUME_ACK"):
+            ws_alice.complete_resume(missing_ack_tag)
+
+        # Valid complete_resume succeeds once, replay fails
+        ws_alice.complete_resume(resume_ack)
+        with pytest.raises(UXSPWebSocketError, match="Replay detected: RESUME_ACK nonce already used"):
+            ws_alice.complete_resume(resume_ack)
+

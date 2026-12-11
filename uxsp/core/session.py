@@ -314,9 +314,14 @@ class Session:
             self._check_active_unlocked()
             seq = self._send_seq
             self._send_seq += 1
+            key_snapshot = bytearray(self._send_key)
         ad = f"{self.session_id}:{seq}".encode()
 
-        result = encrypt(plaintext, self._send_key, associated_data=ad)
+        try:
+            result = encrypt(plaintext, bytes(key_snapshot), associated_data=ad)
+        finally:
+            for i in range(len(key_snapshot)):
+                key_snapshot[i] = 0
         self._evaluate_expiry()
 
         return {
@@ -463,6 +468,7 @@ class Session:
         Direction 'send' uses send_key; 'recv' uses recv_key.
         """
         with self._lock:
+            self._check_active_unlocked()
             key = bytes(self._send_key) if direction == "send" else bytes(self._recv_key)
         return hmac.new(key, message, hashlib.sha256).hexdigest()
 
@@ -471,6 +477,8 @@ class Session:
         Verify HMAC-SHA256 authentication tag over message using session directional key.
         Direction 'recv' verifies against recv_key (default for incoming tags).
         """
+        if not isinstance(tag, str):
+            return False
         expected = self.compute_auth_tag(message, direction=direction)
         return hmac.compare_digest(expected, tag)
 

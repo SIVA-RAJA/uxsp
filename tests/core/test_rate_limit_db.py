@@ -183,3 +183,36 @@ async def test_async_guarded_handshake():
 
     mock_limiter.check.assert_called_with(card.entity_id)
     mock_nonce_store.is_seen.assert_called_with("nonce123")
+    # Forged/failed handshake must NOT burn nonce in store
+    mock_nonce_store.mark_used.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_async_guarded_handshake_valid_commits_nonce_after_verify():
+    from uxsp.core.handshake import Handshake
+    from uxsp.storage.noncestore import AsyncNonceStore
+
+    class MemAsyncNonceStore(AsyncNonceStore):
+        def __init__(self) -> None:
+            self.seen: set[str] = set()
+        async def mark_used(self, nonce: str, ttl_seconds: int = 300) -> bool:
+            if nonce in self.seen:
+                return False
+            self.seen.add(nonce)
+            return True
+        async def is_seen(self, nonce: str) -> bool:
+            return nonce in self.seen
+        async def cleanup(self) -> int:
+            return 0
+
+    responder = Identity.create("Resp", "SERVER")
+    initiator = Identity.create("Init", "CLIENT")
+    limiter = AsyncMock()
+    nonce_store = MemAsyncNonceStore()
+    guard = AsyncGuardedHandshake(limiter, responder, nonce_store)
+
+    hs = Handshake.initiate(initiator, responder.public_card())
+    resp_hs = await guard.respond(hs.hello_message, initiator.public_card())
+    assert resp_hs.session.is_active
+    assert await nonce_store.is_seen(hs.hello_message["session_id"])
+    assert await nonce_store.is_seen(f"hello:{hs.hello_message['session_id']}")

@@ -171,6 +171,7 @@ export class Session {
 
   async computeAuthTag(message: Uint8Array, direction: "send" | "recv" = "send"): Promise<string> {
     await this.ready();
+    this.checkActive();
     const key = direction === "send" ? this._sendKey : this._recvKey;
     if (!key) {
       throw new SessionError("Session keys are not available or revoked.");
@@ -180,6 +181,7 @@ export class Session {
   }
 
   async verifyAuthTag(message: Uint8Array, tagHex: string, direction: "send" | "recv" = "recv"): Promise<boolean> {
+    if (typeof tagHex !== "string") return false;
     const expected = await this.computeAuthTag(message, direction);
     return constantTimeEqual(encodeUTF8(expected), encodeUTF8(tagHex));
   }
@@ -269,9 +271,14 @@ export class Session {
     }
 
     const seq = payload.seq;
-    if (typeof seq !== "number" || seq < 0) {
+    if (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0) {
       throw new SessionError("Invalid sequence number");
     }
+
+    const prevMaxSeen = this._maxSeenSeq;
+    const nonce = decodeHex(payload.nonce);
+    const ciphertext = decodeHex(payload.ciphertext);
+    const ad = encodeUTF8(`${this.sessionId}:${seq}`);
 
     if (this.config.enforceOrdering) {
       if (seq < this._recvSeq) {
@@ -280,32 +287,33 @@ export class Session {
       if (seq > this._recvSeq) {
         throw new SessionReorderError(`Sequence reorder: seq=${seq} arrived out of order (expected ${this._recvSeq})`);
       }
-      this._recvSeq++;
     } else {
-      // Sliding window logic
       if (this._seenSeqs.has(seq)) {
         throw new SessionReorderError(`Sequence replay: seq=${seq} already seen in session.`);
       }
       if (seq < this._maxSeenSeq - Session.WINDOW_SIZE) {
         throw new SessionReorderError(`Sequence number ${seq} is too old (outside sliding window).`);
       }
+    }
+
+    let plaintext: Uint8Array;
+    try {
+      plaintext = await aesGcmDecrypt(this._recvKey, nonce, ciphertext, ad);
+    } catch (e: any) {
+      throw new SessionError(`Failed to authenticate/decrypt session payload: ${e.message}`);
+    }
+
+    if (this.config.enforceOrdering) {
+      this._recvSeq++;
+    } else {
       this._seenSeqs.add(seq);
-      if (seq > this._maxSeenSeq) {
+      if (seq > prevMaxSeen) {
         this._maxSeenSeq = seq;
       }
       this._recvCount++;
     }
 
-    const nonce = decodeHex(payload.nonce);
-    const ciphertext = decodeHex(payload.ciphertext);
-    const ad = encodeUTF8(`${this.sessionId}:${seq}`);
-
-    try {
-      const plaintext = await aesGcmDecrypt(this._recvKey, nonce, ciphertext, ad);
-      this.evaluateExpiry();
-      return plaintext;
-    } catch (e: any) {
-      throw new SessionError(`Failed to authenticate/decrypt session payload: ${e.message}`);
-    }
+    this.evaluateExpiry();
+    return plaintext;
   }
 }

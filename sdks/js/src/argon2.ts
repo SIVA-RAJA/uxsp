@@ -81,23 +81,33 @@ export async function argon2idVerify(storedHash: string, password: string): Prom
 
   const scheme = parts[0];
   if (scheme === "pbkdf2-sha256") {
+    if (parts.length !== 4) return false;
     // $pbkdf2-sha256$i=600000$salt$hash
     const iterParam = parts[1];
-    const iterMatch = iterParam.match(/i=(\d+)/);
-    const iterations = iterMatch ? parseInt(iterMatch[1], 10) : DEFAULT_ITERATIONS;
+    const iterMatch = iterParam.match(/^i=(\d+)$/);
+    if (!iterMatch) return false;
+    const iterations = parseInt(iterMatch[1], 10);
+    if (!Number.isSafeInteger(iterations) || iterations < 1 || iterations > 5_000_000) {
+      return false;
+    }
     const saltStr = parts[2];
     const hashStr = parts[3];
 
     // Pad base64 if needed
     const padB64 = (s: string) => s + "=".repeat((4 - (s.length % 4)) % 4);
-    const salt = decodeBase64(padB64(saltStr));
-    const expectedHash = decodeBase64(padB64(hashStr));
+    try {
+      const salt = decodeBase64(padB64(saltStr));
+      const expectedHash = decodeBase64(padB64(hashStr));
 
-    const { key } = await deriveKeyFromPassword(password, { salt, iterations });
-    return constantTimeEqual(key, expectedHash);
+      const { key } = await deriveKeyFromPassword(password, { salt, iterations });
+      return constantTimeEqual(key, expectedHash);
+    } catch {
+      return false;
+    }
   }
 
   if (scheme === "argon2id") {
+    if (parts.length < 4) return false;
     // Support Argon2id PHC headers
     try {
       const saltStr = parts[parts.length - 2];

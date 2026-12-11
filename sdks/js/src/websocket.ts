@@ -227,13 +227,23 @@ export class UXSPWebSocket {
         `RESUME_ACK session_id '${sid}' does not match session '${this._session.sessionId}'`
       );
     }
-    const lastSeq = payload.last_seq || 0;
-    const nonce = payload.nonce || "";
-    const authTag = payload.auth_tag || "";
+    const lastSeq = payload.last_seq ?? 0;
+    const nonce = payload.nonce ?? "";
+    const authTag = payload.auth_tag ?? "";
+    if (typeof lastSeq !== "number" || !Number.isInteger(lastSeq) || lastSeq < 0) {
+      throw new UXSPWebSocketError("Invalid last_seq in RESUME_ACK frame.");
+    }
+    if (typeof nonce !== "string" || !nonce || typeof authTag !== "string" || !authTag) {
+      throw new UXSPWebSocketError("Missing or invalid nonce/auth_tag in RESUME_ACK frame.");
+    }
     const msg = encodeUTF8(`RESUME_ACK:${this._session.sessionId}:${lastSeq}:${nonce}`);
     const valid = await this._session.verifyAuthTag(msg, authTag, "recv");
     if (!valid) {
       throw new UXSPWebSocketError("Invalid resume ack authentication tag: verification failed.");
+    }
+    const marked = await this._nonceStore.markUsed(`resume_ack:${this._session.sessionId}:${nonce}`, 90);
+    if (!marked) {
+      throw new UXSPWebSocketError("Replay detected: RESUME_ACK nonce already used.");
     }
   }
 
@@ -300,13 +310,23 @@ export class UXSPWebSocket {
       throw new UXSPWebSocketError(`Session ID mismatch: expected ${sess.sessionId}, got ${sid}`);
     }
 
-    const lastSeq = payload.last_seq || 0;
-    const nonce = payload.nonce || "";
-    const authTag = payload.auth_tag || "";
+    const lastSeq = payload.last_seq ?? 0;
+    const nonce = payload.nonce ?? "";
+    const authTag = payload.auth_tag ?? "";
+    if (typeof lastSeq !== "number" || !Number.isInteger(lastSeq) || lastSeq < 0) {
+      throw new UXSPWebSocketError("Invalid last_seq in RESUME frame.");
+    }
+    if (typeof nonce !== "string" || !nonce || typeof authTag !== "string" || !authTag) {
+      throw new UXSPWebSocketError("Missing or invalid nonce/auth_tag in RESUME frame.");
+    }
     const msg = encodeUTF8(`RESUME:${sess.sessionId}:${lastSeq}:${nonce}`);
     const valid = await sess.verifyAuthTag(msg, authTag, "recv");
     if (!valid) {
       throw new UXSPWebSocketError("Invalid resume authentication tag: verification failed.");
+    }
+    const marked = await this._nonceStore.markUsed(`resume:${sess.sessionId}:${nonce}`, 90);
+    if (!marked) {
+      throw new UXSPWebSocketError("Replay detected: RESUME nonce already used.");
     }
 
     this._session = sess;
@@ -361,14 +381,13 @@ export class UXSPWebSocket {
 
   async pong(pingFrame: UXSPFrame): Promise<UXSPFrame> {
     let ts: number;
-    if (this._session && pingFrame.payload.ciphertext) {
-      try {
-        const decrypted = await this._session.decrypt(pingFrame.payload as any);
-        const parsed = JSON.parse(decodeUTF8(decrypted));
-        ts = parsed.ts;
-      } catch {
-        ts = pingFrame.payload.ts || Math.floor(Date.now() / 1000);
+    if (this._session) {
+      if (!pingFrame.payload?.ciphertext) {
+        throw new UXSPWebSocketError("Unauthenticated PING frame rejected during active session.");
       }
+      const decrypted = await this._session.decrypt(pingFrame.payload as any);
+      const parsed = JSON.parse(decodeUTF8(decrypted));
+      ts = parsed.ts;
     } else {
       ts = pingFrame.payload.ts || Math.floor(Date.now() / 1000);
     }
@@ -397,21 +416,24 @@ export class UXSPWebSocket {
       throw new UnexpectedFrameError(`Expected CLOSE frame, got ${frame.type}`);
     }
     if (this._session) {
-      let reason = "unknown";
+      let data: any;
       try {
-        if (frame.payload.ciphertext) {
-          const decrypted = await this._session.decrypt(frame.payload as any);
-          const parsed = JSON.parse(decodeUTF8(decrypted));
-          reason = parsed.reason || "normal";
-        } else {
-          reason = frame.payload.reason || "unauthenticated-close";
+        if (!frame.payload?.ciphertext) {
+          throw new UXSPWebSocketError("Unauthenticated CLOSE frame rejected.");
         }
-      } catch {
-        reason = "unauthenticated-close";
-      } finally {
-        this._session.revoke();
-        this._session = null;
+        const decrypted = await this._session.decrypt(frame.payload as any);
+        data = JSON.parse(decodeUTF8(decrypted));
+      } catch (err) {
+        throw new UXSPWebSocketError(
+          `Unauthenticated or invalid CLOSE frame rejected: ${err instanceof Error ? err.message : String(err)}`
+        );
       }
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        throw new UXSPWebSocketError("Invalid CLOSE payload structure rejected.");
+      }
+      const reason = data.reason || "normal";
+      this._session.revoke();
+      this._session = null;
       return reason;
     }
     return frame.payload.reason || "unknown";

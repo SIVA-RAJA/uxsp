@@ -262,3 +262,37 @@ async def test_async_engine_receive_exceptions_mapping():
         with pytest.raises(InvalidSenderError, match="Invalid sender"):
             await async_secure_receive_payload(sender=sender, package_input=pkg)
 
+
+@pytest.mark.asyncio
+async def test_async_engine_does_not_burn_nonce_on_forged_sig_and_handles_race():
+    import copy
+    from unittest.mock import patch
+
+    from uxsp.core.replay import ReplayGuard
+    from uxsp.secure._errors import DuplicateMessageError
+    from uxsp.secure._package import SecurePackage
+
+    sender = Identity.create("RaceSender", "USER")
+    receiver = Identity.create("RaceReceiver", "USER")
+    store = MockAsyncNonceStore()
+    _GLOBAL_CONTEXT.set_identity(receiver)
+    _GLOBAL_CONTEXT._replay_guard = ReplayGuard(store=store)  # type: ignore[arg-type]
+
+    pkg = await async_secure_send_payload(receiver=receiver, payload_bytes=b"hello", sender=sender)
+    forged = SecurePackage.from_dict(copy.deepcopy(pkg.to_dict()))
+    assert forged.envelope is not None
+    forged.envelope["classical_sig"] = "00" * 64
+
+    with pytest.raises(Exception):  # noqa: B017
+        await async_secure_receive_payload(sender=sender, package_input=forged)
+
+    # Forged signature must NOT commit nonce to AsyncNonceStore
+    assert not await store.is_seen(pkg.envelope["envelope_nonce"])  # type: ignore[index]
+
+    # Race during commit after verification raises DuplicateMessageError
+    with patch.object(store, "check_and_mark", return_value=False):
+        with pytest.raises(DuplicateMessageError, match="Replay detected"):
+            await async_secure_receive_payload(sender=sender, package_input=pkg)
+
+    _GLOBAL_CONTEXT.reset()
+

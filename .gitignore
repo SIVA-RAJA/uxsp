@@ -65,6 +65,12 @@ pytestdebug.log
 .benchmarks/
 .schemathesis/
 dast-reports/
+downloads/
+bandit-results.sarif
+semgrep-results.sarif
+report_html.html
+report_json.json
+report_md.md
 
 # Linters, Formatting & Type Checkers
 .mypy_cache/
@@ -88,6 +94,8 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 *.tsbuildinfo
+*.tgz
+sdks/js/.coverage
 
 # Transient compiled test artifacts (in case tsc is run without outDir)
 sdks/js/tests/*.js

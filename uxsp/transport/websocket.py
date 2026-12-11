@@ -383,9 +383,15 @@ class UXSPWebSocket:
         last_seq = payload.get("last_seq", 0)
         nonce = payload.get("nonce", "")
         auth_tag = payload.get("auth_tag", "")
+        if not isinstance(last_seq, int) or isinstance(last_seq, bool) or last_seq < 0:
+            raise UXSPWebSocketError("Invalid last_seq in RESUME_ACK frame.")
+        if not isinstance(nonce, str) or not nonce or not isinstance(auth_tag, str) or not auth_tag:
+            raise UXSPWebSocketError("Missing or invalid nonce/auth_tag in RESUME_ACK frame.")
         msg = f"RESUME_ACK:{self._session.session_id}:{last_seq}:{nonce}".encode()
         if not self._session.verify_auth_tag(msg, auth_tag, direction="recv"):
             raise UXSPWebSocketError("Invalid resume ack authentication tag: verification failed.")
+        if not self._nonce_store.mark_used(f"resume_ack:{self._session.session_id}:{nonce}", ttl_seconds=90):
+            raise UXSPWebSocketError("Replay detected: RESUME_ACK nonce already used.")
 
     # ─────────────────────────────────────────
     # RESPONDER METHODS
@@ -477,9 +483,15 @@ class UXSPWebSocket:
         last_seq = payload.get("last_seq", 0)
         nonce = payload.get("nonce", "")
         auth_tag = payload.get("auth_tag", "")
+        if not isinstance(last_seq, int) or isinstance(last_seq, bool) or last_seq < 0:
+            raise UXSPWebSocketError("Invalid last_seq in RESUME frame.")
+        if not isinstance(nonce, str) or not nonce or not isinstance(auth_tag, str) or not auth_tag:
+            raise UXSPWebSocketError("Missing or invalid nonce/auth_tag in RESUME frame.")
         msg = f"RESUME:{sess.session_id}:{last_seq}:{nonce}".encode()
         if not sess.verify_auth_tag(msg, auth_tag, direction="recv"):
             raise UXSPWebSocketError("Invalid resume authentication tag: verification failed.")
+        if not self._nonce_store.mark_used(f"resume:{sess.session_id}:{nonce}", ttl_seconds=90):
+            raise UXSPWebSocketError("Replay detected: RESUME nonce already used.")
 
         self._session = sess
         resp_nonce = os.urandom(16).hex()
@@ -572,12 +584,11 @@ class UXSPWebSocket:
         """
         Process a CLOSE frame from the remote peer and tear down the local session.
 
-        If the session is active, attempts to decrypt the close payload to
-        extract the reason string.  Falls back to 'unauthenticated-close' if
-        decryption fails.  Always revokes the local session regardless of whether
-        the close payload was authenticated.
+        When a session is active, authenticates and decrypts the CLOSE payload
+        first. Unauthenticated or invalid CLOSE frames are rejected without
+        revoking the active session (preventing unauthenticated DoS).
 
-        Returns the reason string (e.g. 'normal', 'timeout', 'unauthenticated-close').
+        Returns the reason string (e.g. 'normal', 'timeout').
         """
 
         if frame.type != FrameType.CLOSE:
@@ -586,15 +597,11 @@ class UXSPWebSocket:
             try:
                 raw = self._session.decrypt(frame.payload)
                 data = json.loads(raw.decode("utf-8"))
-            except Exception:
-                self._session.revoke()
-                self._session = None
-                return "unauthenticated-close"
+            except Exception as exc:
+                raise UXSPWebSocketError("Unauthenticated or invalid CLOSE frame rejected.") from exc
 
             if not isinstance(data, dict):
-                self._session.revoke()
-                self._session = None
-                return "unauthenticated-close"
+                raise UXSPWebSocketError("Invalid CLOSE payload structure rejected.")
             reason = str(data.get("reason", "unknown"))
             self._session.revoke()
             self._session = None

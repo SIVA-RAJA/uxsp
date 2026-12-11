@@ -42,6 +42,10 @@ class SecurePackage:
         """Serialize package to a JSON string."""
         return json.dumps(self.to_dict(), indent=indent)
 
+    def serialize(self) -> bytes:
+        """Serialize package to UTF-8 JSON bytes."""
+        return self.to_json().encode("utf-8")
+
     def save(self, file_path: str | Path) -> Path:
         """Save package to a JSON file."""
         p = Path(file_path)
@@ -76,6 +80,11 @@ class SecurePackage:
             return cls.from_dict(data)
         except Exception as exc:
             raise SecureReceiveError(f"Failed to parse JSON package: {exc}") from exc
+
+    @classmethod
+    def deserialize(cls, data: bytes | str) -> SecurePackage:
+        """Deserialize package from UTF-8 JSON bytes or string."""
+        return cls.from_json(data)
 
     @classmethod
     def from_file(cls, file_path: str | Path) -> SecurePackage:

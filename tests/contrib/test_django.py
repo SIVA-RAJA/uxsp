@@ -389,3 +389,20 @@ def test_django_middleware_max_request_size_and_content_type(server_identity):
     res_ct = middleware(req_ct)
     assert res_ct.status_code == 200
 
+
+def test_django_protect_view_rejects_plaintext_in_hybrid_mode(server_identity):
+    @protect_view(server_identity=server_identity)
+    def protected_only(request):
+        return JsonResponse({"ok": True})
+
+    middleware = UXSPDjangoMiddleware(protected_only)
+    middleware.identity = server_identity
+    middleware.fallback = True
+    middleware.require_encryption = False
+
+    factory = RequestFactory()
+    req = factory.post("/api/protected_only", data=json.dumps({"plain": 1}), content_type="application/json")
+    resp = middleware(req)
+    assert resp.status_code == 400
+    assert json.loads(resp.content.decode())["error"] == "UXSP Encryption Required"
+
