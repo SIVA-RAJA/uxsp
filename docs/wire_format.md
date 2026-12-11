@@ -1,6 +1,6 @@
 # UXSP Wire Format Specification
 
-**Version**: 1.3.2
+**Version**: 1.4.0
 
 This document describes the exact wire formats implemented in UXSP across envelopes, packages, payloads, chunks, live media frames, HTTP, and WebSockets.
 

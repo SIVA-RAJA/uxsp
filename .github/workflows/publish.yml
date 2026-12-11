@@ -23,7 +23,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip "setuptools>=84.1.0"
-          pip install -e ".[all,dev]"
+          pip install -e ".[all,dev]" pyright
 
       - name: Run Ruff Linter
         run: |
@@ -32,6 +32,10 @@ jobs:
       - name: Run Mypy Type Checker
         run: |
           mypy uxsp
+
+      - name: Run Pyright Type Checker
+        run: |
+          pyright uxsp
 
       - name: Run Bandit SAST Scanner
         run: |
@@ -144,7 +148,6 @@ jobs:
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    environment: npm
     permissions:
       id-token: write
       contents: read
@@ -176,16 +179,21 @@ jobs:
           # Upgrade npm to latest for full Trusted Publishing (OIDC) support
           npm install --global npm@latest
 
-          if [ -n "$TOKEN" ]; then
-            echo "Publishing via NPM Token..."
-            echo "//registry.npmjs.org/:_authToken=${TOKEN}" > ~/.npmrc
-            npm publish --provenance --access public || npm publish --access public
-          else
-            echo "Publishing via npm Trusted Publisher (OIDC)..."
-            # Ensure no setup-node or environment tokens interfere with OIDC
-            unset NPM_CONFIG_USERCONFIG
-            unset NODE_AUTH_TOKEN
-            npm publish --provenance --access public
+          PKG_NAME=$(node -p "require('./package.json').name")
+          PKG_VERSION=$(node -p "require('./package.json').version")
+
+          if npm view "${PKG_NAME}@${PKG_VERSION}" version >/dev/null 2>&1; then
+            echo "Package ${PKG_NAME}@${PKG_VERSION} is already published on npm. Skipping."
+            exit 0
           fi
-        env:
-          TOKEN: ${{ secrets.NPM_TOKEN || secrets.NODE_AUTH_TOKEN }}
+
+          if ! npm view "${PKG_NAME}" version >/dev/null 2>&1; then
+            echo "::error::Package ${PKG_NAME} does not exist on npmjs.org yet. Publish the initial version manually once (npm publish --access public) so you can configure Trusted Publishing (GitHub Actions -> SIVA-RAJA/uxsp -> publish.yaml) on npmjs.org."
+            exit 1
+          fi
+
+          echo "Publishing ${PKG_NAME}@${PKG_VERSION} via npm Trusted Publisher (OIDC)..."
+          # Ensure no setup-node or environment tokens interfere with OIDC
+          unset NPM_CONFIG_USERCONFIG
+          unset NODE_AUTH_TOKEN
+          npm publish --provenance --access public

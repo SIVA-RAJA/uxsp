@@ -308,6 +308,8 @@ def protect_view(
         def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
             if not hasattr(request, "uxsp_encrypted"):
                 raise RuntimeError("@protect_view decorator requires UXSPDjangoMiddleware to be installed.")
+            if not getattr(request, "uxsp_encrypted", False):
+                return JsonResponse({"error": "UXSP Encryption Required"}, status=400)
             cast(Any, request).uxsp_force_encrypt = True
             return view_func(request, *args, **kwargs)
 

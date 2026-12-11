@@ -1,6 +1,6 @@
 # UXSP — Universal Exchange Security Protocol
 
-[![Version: 1.3.2](https://img.shields.io/badge/Version-1.3.2-orange)](https://github.com/SIVA-RAJA/uxsp)
+[![Version: 1.4.0](https://img.shields.io/badge/Version-1.4.0-orange)](https://github.com/SIVA-RAJA/uxsp)
 [![Python: 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue)](https://pypi.org/project/uxsp/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](https://opensource.org/licenses/MIT)
 [![NIST FIPS 203 & 204](https://img.shields.io/badge/NIST-ML--KEM--768%20%7C%20ML--DSA--65-blueviolet)](https://csrc.nist.gov/)

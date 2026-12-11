@@ -340,7 +340,7 @@ export class Handshake {
     }
 
     const ts = Number(hello.timestamp);
-    if (isNaN(ts)) {
+    if (!Number.isInteger(ts)) {
       throw new HandshakeAuthError("Invalid timestamp in HelloMessage.");
     }
     const age = Math.floor(Date.now() / 1000) - ts;
@@ -363,6 +363,9 @@ export class Handshake {
     const negotiatedVersion = common[common.length - 1];
 
     const isPqcStubbed = decodeHex(hello.kem_ciphertext).length === 32;
+    if (isPqcStubbed && initiatorCard.public_keys.pqc_sig_pub && initiatorCard.public_keys.pqc_sig_pub.length > 32) {
+      throw new HandshakeAuthError("Initiator card advertises PQC capability, refusing PQC downgrade in HelloMessage.");
+    }
 
     const signable = bindFields(
       encodeUTF8("UXSP-HELLO"),
@@ -384,7 +387,10 @@ export class Handshake {
       throw new HandshakeAuthError("Initiator classical signature verification failed.");
     }
 
-    if (!isPqcStubbed && hello.pqc_sig) {
+    if (!isPqcStubbed) {
+      if (!hello.pqc_sig || typeof hello.pqc_sig !== "string") {
+        throw new HandshakeAuthError("Initiator HelloMessage missing required PQC signature.");
+      }
       const pqcValid = await verifyMLDSA(
         initiatorCard.public_keys.pqc_sig_pub,
         decodeHex(hello.pqc_sig),
@@ -532,7 +538,7 @@ export class Handshake {
     }
 
     const ts = Number(ack.timestamp);
-    if (isNaN(ts)) {
+    if (!Number.isInteger(ts)) {
       throw new HandshakeAuthError("Invalid timestamp in AckMessage.");
     }
     const age = Math.floor(Date.now() / 1000) - ts;
@@ -541,6 +547,9 @@ export class Handshake {
     }
 
     const isPqcStubbed = decodeHex(ack.kem_ciphertext).length === 32;
+    if (isPqcStubbed && responderCard.public_keys.pqc_sig_pub && responderCard.public_keys.pqc_sig_pub.length > 32) {
+      throw new HandshakeAuthError("Responder card advertises PQC capability, refusing PQC downgrade in AckMessage.");
+    }
 
     const signable = bindFields(
       encodeUTF8("UXSP-ACK"),
@@ -563,7 +572,10 @@ export class Handshake {
       throw new HandshakeAuthError("Responder classical signature verification failed.");
     }
 
-    if (!isPqcStubbed && ack.pqc_sig) {
+    if (!isPqcStubbed) {
+      if (!ack.pqc_sig || typeof ack.pqc_sig !== "string") {
+        throw new HandshakeAuthError("Responder AckMessage missing required PQC signature.");
+      }
       const pqcValid = await verifyMLDSA(
         responderCard.public_keys.pqc_sig_pub,
         decodeHex(ack.pqc_sig),

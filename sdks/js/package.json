@@ -1,6 +1,6 @@
 {
   "name": "@siva_raja/uxsp",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "type": "module",
   "description": "Universal Exchange Security Protocol (UXSP) JavaScript/TypeScript Browser & Node.js SDK",
   "main": "dist/index.js",

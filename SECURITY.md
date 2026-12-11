@@ -2,13 +2,11 @@
 
 ## Supported Versions
 
+Only the **latest minor release** of UXSP is actively supported and receives security updates. Older releases do not receive backported fixes — users must upgrade to the latest version.
+
 | Version | Supported |
 |---------|-----------|
-| 1.3.x   | ✅ Yes — current stable release |
-| 1.2.x   | ✅ Yes — receives security fixes |
-| 1.1.x   | ✅ Yes — receives security fixes |
-| 1.0.x   | ✅ Yes — receives security fixes |
-| < 1.0.0 | ❌ No |
+| Latest (`1.4.x`) | ✅ Yes — active release (security & bug fixes) |
 
 ---
 
@@ -93,7 +91,7 @@ UXSP assumes the following attacker capabilities and provides these guarantees:
 | Spoofs the identity of a card holder | Cards are signed by a `TrustAnchor`. `TrustStore.verify()` checks issuer trust, time validity, and dual signature before accepting any card. |
 | DoS via oversized payloads | `Envelope.MAX_BYTES` (64 KB default) and `UXSPFrame` size limit (1 MB) enforce rejection before any crypto is attempted. |
 | DoS via handshake flooding | `RateLimiter` / `SlidingRateLimiter` enforced per `initiator_id` before any PQC operation. |
-| DoS via unauthenticated CLOSE frame | `handle_close()` requires the frame to carry the correct `session_id`; frames without it are silently ignored. |
+| DoS via unauthenticated CLOSE frame | When a session is active, `handle_close()` requires an AEAD-authenticated CLOSE payload decrypted under the session receive key; unauthenticated or malformed CLOSE frames are rejected without revoking the session. |
 | Nonce store flood (eviction replay) | `MemoryNonceStore` uses a **fail-closed** strategy: when at capacity it cleans up expired entries, and if still full it raises `UXSPStoreError` rather than silently evicting live nonces. |
 
 ### What UXSP does NOT protect against
@@ -102,7 +100,7 @@ UXSP assumes the following attacker capabilities and provides these guarantees:
 - **Weak passwords on saved identities.** `Identity.save()` derives an AES-256-GCM key via Argon2id from the password you supply. A weak password means a weak file.
 - **`MemoryNonceStore` in production.** This store is lost on process restart. An attacker can replay pre-restart envelopes after a reboot. Use `RedisNonceStore` or `PostgresNonceStore` for production deployments.
 - **Physical side channels.** UXSP does not implement constant-time comparisons beyond what `cryptography` and `liboqs` provide internally.
-- **Key revocation.** Version 0.1 has no online revocation mechanism. A compromised private key must be handled out-of-band (rotate the `TrustAnchor`, re-issue cards).
+- **Real-time online revocation checks.** `TrustAnchor` / `CertificateRevocationList` (CRL) and `PublicCard.revoke()` provide signed offline revocation, so peers must receive updated CRLs or rotated `PublicCard` / `TrustAnchor` state out-of-band.
 
 ---
 
@@ -237,4 +235,4 @@ researchers acting within this policy.
 
 ---
 
-*Last updated: 2026 — UXSP v1.3.2*
+*Last updated: 2026 — UXSP v1.4.0*

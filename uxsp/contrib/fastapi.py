@@ -370,6 +370,14 @@ def protect(
             if request is not None:
                 if not hasattr(request.state, "uxsp_encrypted"):
                     raise RuntimeError("@protect decorator requires UXSPMiddleware to be installed.")
+                if not request.state.uxsp_encrypted:
+                    return JSONResponse(
+                        status_code=400,
+                        content={
+                            "error": "UXSP Encryption Required",
+                            "detail": "Plaintext requests are not permitted on @protect endpoints.",
+                        },
+                    )
                 request.state.uxsp_force_encrypt = True
 
             return await func(*args, **kwargs)

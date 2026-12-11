@@ -865,3 +865,7 @@ class TestEdgeCases:
         s = make_session()
         assert s.send_seq == 0
         assert s.recv_seq == 0
+
+    def test_verify_auth_tag_rejects_non_string(self):
+        init, _ = make_active_pair()
+        assert init.verify_auth_tag(b"hello", 12345) is False  # type: ignore[arg-type]

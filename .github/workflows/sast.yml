@@ -176,4 +176,5 @@ jobs:
       - name: Audit JavaScript/TypeScript SDK Dependencies
         working-directory: sdks/js
         run: |
+          npm ci --ignore-scripts
           npm audit --audit-level=high

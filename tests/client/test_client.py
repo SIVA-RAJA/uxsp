@@ -1164,5 +1164,73 @@ def test_async_client_no_httpx(monkeypatch):
         importlib.import_module("uxsp.client._async_client")
 
 
+def test_sync_client_security_and_alias_paths():
+    alice = Identity.create("AliceSec", "CLIENT")
+    bob = Identity.create("BobSec", "SERVER")
+
+    def plain_server(method, url, headers, content, timeout):
+        return 200, {"Content-Type": "application/json"}, b'{"plain":true}'
+
+    c = UXSPClient(identity=alice)
+    c._raw_send = plain_server
+    c.register_peer(bob.entity_id, bob.public_card())
+
+    # force_plain + force_uxsp raises
+    with pytest.raises(UXSPClientError, match="Cannot specify both force_uxsp=True and force_plain=True"):
+        c.fetch("https://x.test/a", force_uxsp=True, force_plain=True)
+
+    # force_plain skips negotiation headers
+    resp_plain = c.fetch("https://x.test/a", force_plain=True)
+    assert resp_plain.is_uxsp is False
+
+    # peer= string & PublicCard aliases
+    c.cache.set("x.test:443", HostCapability("x.test:443", supports_uxsp=True))
+    with pytest.raises(ProtocolFallbackError, match="unencrypted or invalid UXSP response"):
+        c.fetch("https://x.test/a", peer=bob.entity_id, force_uxsp=True)
+    with pytest.raises(ProtocolFallbackError, match="unencrypted or invalid UXSP response"):
+        c.fetch("https://x.test/a", peer=bob.public_card(), force_uxsp=True)
+
+    # allow_fallback=False on known plain host raises
+    c.cache.set("plain.test:443", HostCapability("plain.test:443", supports_uxsp=False))
+    with pytest.raises(ProtocolFallbackError, match="allow_fallback=False"):
+        c.fetch("https://plain.test/a", allow_fallback=False)
+
+    # allow_fallback=False on unknown host with no peer raises
+    with pytest.raises(ProtocolFallbackError, match="capability is unknown and allow_fallback=False"):
+        c.fetch("https://unknown-strict.test/a", allow_fallback=False)
+
+
+@pytest.mark.asyncio
+async def test_async_client_security_and_alias_paths():
+    alice = await aio.create_identity("AsyncAliceSec")
+    bob = await aio.create_identity("AsyncBobSec")
+
+    async def plain_server(method, url, headers, content, timeout):
+        return 200, {"Content-Type": "application/json"}, b'{"plain":true}'
+
+    c = AsyncUXSPClient(identity=alice)
+    c._raw_send = plain_server
+    c.register_peer(bob.entity_id, bob.public_card())
+
+    with pytest.raises(UXSPClientError, match="Cannot specify both force_uxsp=True and force_plain=True"):
+        await c.fetch("https://x.test/a", force_uxsp=True, force_plain=True)
+
+    resp_plain = await c.fetch("https://x.test/a", force_plain=True)
+    assert resp_plain.is_uxsp is False
+
+    await c.cache.aset("x.test:443", HostCapability("x.test:443", supports_uxsp=True))
+    with pytest.raises(ProtocolFallbackError, match="unencrypted or invalid UXSP response"):
+        await c.fetch("https://x.test/a", peer=bob.entity_id, force_uxsp=True)
+    with pytest.raises(ProtocolFallbackError, match="unencrypted or invalid UXSP response"):
+        await c.fetch("https://x.test/a", peer=bob.public_card(), force_uxsp=True)
+
+    await c.cache.aset("plain.test:443", HostCapability("plain.test:443", supports_uxsp=False))
+    with pytest.raises(ProtocolFallbackError, match="allow_fallback=False"):
+        await c.fetch("https://plain.test/a", allow_fallback=False)
+
+    with pytest.raises(ProtocolFallbackError, match="capability is unknown and allow_fallback=False"):
+        await c.fetch("https://unknown-strict.test/a", allow_fallback=False)
+
+
 
 

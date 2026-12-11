@@ -42,7 +42,7 @@ uxsp.secure.register_peer(SERVER_IDENTITY.public_card())
 class HealthResponse(BaseModel):
     status: str = Field(..., examples=["healthy"])
     service: str = Field(..., examples=["uxsp-dast-target"])
-    version: str = Field(..., examples=["1.3.2"])
+    version: str = Field(..., examples=["1.4.0"])
 
 
 class PublicEchoRequest(BaseModel):
@@ -71,7 +71,7 @@ def create_dast_app(strict: bool = False) -> FastAPI:
     app = FastAPI(
         title="UXSP DAST Reference Target Server",
         description="Live target server for Dynamic Application Security Testing (DAST) of UXSP protocol & middlewares.",
-        version="1.3.2",
+        version="1.4.0",
         openapi_url="/openapi.json",
         docs_url="/docs",
         redoc_url="/redoc",
@@ -95,7 +95,7 @@ def create_dast_app(strict: bool = False) -> FastAPI:
         return {
             "status": "healthy",
             "service": "uxsp-dast-target",
-            "version": "1.3.2",
+            "version": "1.4.0",
         }
 
     @app.get("/api/public/status", tags=["Public"])

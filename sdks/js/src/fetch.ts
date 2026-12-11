@@ -26,6 +26,7 @@ export interface UXSPRequestInit extends RequestInit {
   uxspMode?: "auto" | "force-uxsp" | "force-plain";
   autoChunkThreshold?: number;
   chunkSize?: number;
+  secUxspSupport?: string;
   fetchFn?: typeof fetch;
 }
 
@@ -69,6 +70,10 @@ export async function uxspFetch(
   init?: UXSPRequestInit
 ): Promise<UXSPFetchResponse> {
   const urlString = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  const parsedProto = new URL(urlString, "https://localhost").protocol;
+  if (parsedProto !== "http:" && parsedProto !== "https:") {
+    throw new Error(`Unsupported URL scheme '${parsedProto}' in uxspFetch.`);
+  }
   const hostKey = normalizeHostKey(urlString);
 
   // Determine mode
@@ -118,7 +123,7 @@ export async function uxspFetch(
   let sentPackage: SecurePackage | null = null;
 
   if (!forcePlain) {
-    reqHeaders.set("Sec-UXSP-Support", "v1.2, ml-kem-768");
+    reqHeaders.set("Sec-UXSP-Support", init?.secUxspSupport || "v1.2, ml-kem-768");
     if (senderIdent) {
       reqHeaders.set("X-UXSP-Sender", senderIdent.entity_id);
     }
@@ -206,29 +211,34 @@ export async function uxspFetch(
     });
   }
 
-  if (forceUXSP && !isResponseEncrypted && !isServerUXSP) {
-    throw new Error(`UXSP encryption required, but server at ${urlString} responded with plain HTTP.`);
+  if (forceUXSP && !isResponseEncrypted) {
+    throw new Error(`UXSP encryption required, but server at ${urlString} responded with unencrypted HTTP.`);
   }
 
-  // Handle encrypted response
+  // Handle encrypted response (read raw body only once)
   let decryptedBytesCache: Uint8Array | null = null;
   let parsedPackageCache: SecurePackage | null = null;
+  let rawTextCache: string | null = null;
+  let packageParseError: Error | null = null;
 
   if (isResponseEncrypted) {
     try {
-      const rawText = await response.text();
-      parsedPackageCache = UXSPClient.parsePackage(rawText);
-    } catch {
-      // not a valid serialized package
+      rawTextCache = await response.text();
+      parsedPackageCache = UXSPClient.parsePackage(rawTextCache);
+    } catch (err: any) {
+      packageParseError = err instanceof Error ? err : new Error(String(err));
     }
   }
 
   async function getDecryptedBytes(): Promise<Uint8Array> {
     if (decryptedBytesCache !== null) return decryptedBytesCache;
 
+    if (packageParseError) {
+      throw packageParseError;
+    }
     if (!parsedPackageCache) {
-      const rawText = await response.text();
-      parsedPackageCache = UXSPClient.parsePackage(rawText);
+      rawTextCache = rawTextCache ?? (await response.text());
+      parsedPackageCache = UXSPClient.parsePackage(rawTextCache);
     }
     const pkg = parsedPackageCache;
     const receiver = senderIdent || (await getIdentity());
@@ -288,9 +298,22 @@ export function createUXSPFetch(config: UXSPFetchConfig = {}): typeof uxspFetch 
     input: string | URL | Request,
     init?: UXSPRequestInit
   ): Promise<UXSPFetchResponse> {
+    const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const hostKey = normalizeHostKey(urlStr);
+    let registryCard: PublicCard | undefined;
+    if (!init?.peerCard && config.peerRegistry) {
+      if (config.peerRegistry instanceof Map) {
+        registryCard = config.peerRegistry.get(hostKey);
+      } else {
+        registryCard = config.peerRegistry[hostKey];
+      }
+    }
+
     const mergedInit: UXSPRequestInit = {
       ...init,
       identity: init?.identity || config.identity,
+      peerCard: init?.peerCard || registryCard,
+      secUxspSupport: init?.secUxspSupport || config.secUxspSupport,
       uxspMode:
         init?.uxspMode ||
         (config.forceUXSP ? "force-uxsp" : config.allowFallback === false ? "force-uxsp" : "auto"),

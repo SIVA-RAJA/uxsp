@@ -33,6 +33,18 @@ function bindFields(...fields: Uint8Array[]): Uint8Array {
   return result;
 }
 
+function checkPublicCardValidity(card: PublicCard): void {
+  if (card.is_revoked) {
+    throw new Error(`RevokedCardError: PublicCard for '${card.entity_id}' is revoked.`);
+  }
+  if (card.valid_until) {
+    const expiryMs = Date.parse(card.valid_until);
+    if (!Number.isFinite(expiryMs) || Date.now() > expiryMs) {
+      throw new Error(`ExpiredCardError: PublicCard for '${card.entity_id}' has expired.`);
+    }
+  }
+}
+
 /**
  * Seal data for a recipient card.
  */
@@ -42,6 +54,7 @@ export async function seal(
   plaintext: Uint8Array,
   associatedData?: Uint8Array
 ): Promise<UXSPEnvelope> {
+  checkPublicCardValidity(recipientCard);
   const timestamp = Math.floor(Date.now() / 1000);
   
   // 1. Generate Ephemeral ECDH Keypair for Forward Secrecy
@@ -150,6 +163,10 @@ export async function openSeal(
   envelope: UXSPEnvelope,
   associatedData?: Uint8Array
 ): Promise<Uint8Array> {
+  if (!envelope || typeof envelope !== "object" || envelope.version !== "UXSP-1") {
+    throw new Error("EnvelopeValidationError: Invalid UXSP envelope version.");
+  }
+  checkPublicCardValidity(senderCard);
   if (envelope.recipient_id !== receiver.entity_id) {
     throw new Error("Envelope is not addressed to this receiver.");
   }
@@ -158,7 +175,7 @@ export async function openSeal(
   }
 
   // 1. Timestamp Freshness Check
-  if (typeof envelope.timestamp !== "number" || isNaN(envelope.timestamp)) {
+  if (typeof envelope.timestamp !== "number" || !Number.isInteger(envelope.timestamp)) {
     throw new Error("EnvelopeValidationError: Envelope timestamp must be a valid integer Unix timestamp.");
   }
   const now = Date.now();
@@ -177,8 +194,12 @@ export async function openSeal(
     throw new Error("EnvelopeValidationError: Envelope envelope_nonce must be a non-empty string.");
   }
 
-  if (seenNonces.has(envelope.envelope_nonce)) {
-    throw new Error("ReplayError: Envelope replay detected");
+  const seenAt = seenNonces.get(envelope.envelope_nonce);
+  if (seenAt !== undefined) {
+    if (now - seenAt <= NONCE_TTL_MS) {
+      throw new Error("ReplayError: Envelope replay detected");
+    }
+    seenNonces.delete(envelope.envelope_nonce);
   }
 
   const ciphertext = decodeHex(envelope.ciphertext);

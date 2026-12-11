@@ -172,3 +172,33 @@ def test_livevoicesession_voice_frames():
     assert meta_raw == {"raw_metadata": b"not json"}
 
 
+def test_livesession_epoch_security():
+    import struct
+
+    s1 = LiveSession.generate()
+    s2 = LiveSession(s1.key, session_id=s1.session_id_bytes)
+
+    # Sender advances epoch naturally
+    s1._ratchet_key()
+    enc_epoch1 = s1.encrypt_frame(b"epoch-1-payload")
+
+    # Corrupted frame claiming epoch 100 must NOT advance s2.epoch or mutate s2.key (DoS defense)
+    bad_epoch = bytearray(enc_epoch1)
+    bad_epoch[2:4] = struct.pack(">H", 100)
+    with pytest.raises(ValueError, match="epoch jump exceeds"):
+        s2.decrypt_frame(bytes(bad_epoch))
+    assert s2.epoch == 0
+
+    # Valid frame at epoch 1 advances s2.epoch cleanly after authentication
+    dec, _ = s2.decrypt_frame(enc_epoch1)
+    assert dec == b"epoch-1-payload"
+    assert s2.epoch == 1
+
+    # Stale frame from epoch 0 must be rejected after moving to epoch 1
+    s_old = LiveSession(s1.key, session_id=s1.session_id_bytes)
+    stale_hdr = bytearray(s_old.encrypt_frame(b"old"))
+    stale_hdr[2:4] = struct.pack(">H", 0)
+    with pytest.raises(ValueError, match="Stale frame epoch rejected"):
+        s2.decrypt_frame(bytes(stale_hdr))
+
+

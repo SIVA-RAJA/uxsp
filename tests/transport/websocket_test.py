@@ -653,30 +653,30 @@ class TestHandleClose:
         result = ws.handle_close(frame)
         assert result == "unknown"
 
-    def test_with_session_decrypt_raises_returns_unauthenticated(self):
+    def test_with_session_decrypt_raises_rejects_without_revoking(self):
         session = MagicMock()
         session.decrypt.side_effect = Exception("crypto failure")
         ws = _make_ws_with_session(session)
         frame = UXSPFrame.build(FrameType.CLOSE, {})
 
-        result = ws.handle_close(frame)
+        with pytest.raises(UXSPWebSocketError, match="Unauthenticated or invalid CLOSE frame rejected"):
+            ws.handle_close(frame)
 
-        session.revoke.assert_called_once()
-        assert ws._session is None
-        assert result == "unauthenticated-close"
+        session.revoke.assert_not_called()
+        assert ws._session is session
 
-    def test_with_session_non_dict_json_returns_unauthenticated(self):
+    def test_with_session_non_dict_json_rejects_without_revoking(self):
         """Decryption succeeds but JSON root is a list, not a dict."""
         session = MagicMock()
         session.decrypt.return_value = json.dumps([1, 2, 3]).encode()
         ws = _make_ws_with_session(session)
         frame = UXSPFrame.build(FrameType.CLOSE, {})
 
-        result = ws.handle_close(frame)
+        with pytest.raises(UXSPWebSocketError, match="Invalid CLOSE payload structure rejected"):
+            ws.handle_close(frame)
 
-        session.revoke.assert_called_once()
-        assert ws._session is None
-        assert result == "unauthenticated-close"
+        session.revoke.assert_not_called()
+        assert ws._session is session
 
 
 # ─────────────────────────────────────────────────────────────────

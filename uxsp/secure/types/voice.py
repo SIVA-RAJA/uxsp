@@ -30,7 +30,7 @@ def SendVoice(
     stream: bool | None = None,
 ) -> SecurePackage | Generator[SecurePackage, None, None]:
     """Encrypt and send a voice note/message to receiver."""
-    meta = metadata or {}
+    meta = dict(metadata) if metadata else {}
     if duration_seconds is not None:
         meta["duration_seconds"] = duration_seconds
 
@@ -47,7 +47,7 @@ def SendVoice(
                 sender=sender,
                 sender_identity=sender_identity,
                 data_type="voice",
-                metadata=metadata,
+                metadata=meta,
             )
         packed = pack_file(p, content_type="audio/ogg", max_bytes=1024 * 1024 * 1024)
     elif isinstance(voice_path_or_bytes, (bytes, bytearray)):

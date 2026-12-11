@@ -571,3 +571,18 @@ def test_fastapi_middleware_cached_body_exceeds(server_identity):
     assert res2.status_code == 413
 
 
+def test_fastapi_protect_rejects_plaintext_in_hybrid_mode(server_identity):
+    app = FastAPI()
+    app.add_middleware(UXSPFastAPIMiddleware, identity=server_identity, fallback=True)
+
+    @app.post("/api/protected_only")
+    @protect(server_identity=server_identity)
+    async def protected_only(request: Request):
+        return {"ok": True}
+
+    test_client = TestClient(app)
+    res = test_client.post("/api/protected_only", json={"plain": "attack"})
+    assert res.status_code == 400
+    assert res.json()["error"] == "UXSP Encryption Required"
+
+

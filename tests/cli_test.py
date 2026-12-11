@@ -30,7 +30,7 @@ class TestInitPackageNotFound:
             orig = sys.modules.pop("uxsp", None)
             try:
                 import uxsp as u
-                assert u.__version__ == "1.3.2"
+                assert u.__version__ == "1.4.0"
             finally:
                 if orig is not None:
                     sys.modules["uxsp"] = orig
@@ -451,3 +451,50 @@ class TestSecureReceiveNonFile:
 
         run_cli(monkeypatch, ["secure", "receive", "--receiver", str(s_path), "--payload", str(p_path)], passwords=["secret"])
         assert "Received Data" in capsys.readouterr().out
+
+    def test_secure_package_serialize_path_and_real_live_stream(self, monkeypatch, tmp_path, capsys):
+        from uxsp.core.identity import Identity
+        from uxsp.secure._package import SecurePackage
+
+        # Real SecurePackage.serialize / deserialize
+        pkg = SecurePackage(sender_id="s", receiver_id="r", data_type="text", is_chunked=False, envelope={"a": 1})
+        assert SecurePackage.deserialize(pkg.serialize()).envelope == {"a": 1}
+
+        # secure_receive Path branch (with --out and without --out)
+        s_path = tmp_path / "s.uxsp"
+        s_path.write_text("fake")
+        p_path = tmp_path / "p.uxsp"
+        p_path.write_text("fake")
+        dl_file = tmp_path / "dl.bin"
+        dl_file.write_bytes(b"hello")
+        moved_file = tmp_path / "moved.bin"
+
+        monkeypatch.setattr("uxsp.secure.Receive", lambda pkg, receiver: dl_file)
+        run_cli(monkeypatch, ["secure", "receive", "--receiver", str(s_path), "--payload", str(p_path)], passwords=["secret"])
+        assert str(dl_file) in capsys.readouterr().out
+
+        run_cli(monkeypatch, ["secure", "receive", "--receiver", str(s_path), "--payload", str(p_path), "--out", str(moved_file)], passwords=["secret"])
+        assert moved_file.exists()
+
+        # stream_send SecurePackage chunk branch
+        r_card = tmp_path / "rc.json"
+        r_card.write_text(json.dumps({"name": "R", "role": "S", "entity_id": "e"}))
+        f_in = tmp_path / "in.txt"
+        f_in.write_text("abc")
+        out_stream = tmp_path / "out.stream"
+        monkeypatch.setattr("uxsp.secure.SendStream", lambda *a, **kw: iter([pkg]))
+        run_cli(monkeypatch, ["stream", "send", "--sender", str(s_path), "--receiver", str(r_card), "--file", str(f_in), "--out", str(out_stream)], passwords=["secret"])
+        assert b"sender_id" in out_stream.read_bytes()
+
+        # LiveSession.generate / LiveVoiceSession.generate_voice real paths
+        import uxsp
+        from uxsp.core.live import LiveSession, LiveVoiceSession
+        monkeypatch.setattr(uxsp, "LiveSession", LiveSession)
+        monkeypatch.setattr(uxsp, "LiveVoiceSession", LiveVoiceSession)
+        monkeypatch.setattr(uxsp, "Identity", Identity)
+        ident = Identity.create("Real", "CLIENT")
+        ident_path = tmp_path / "real.uxsp"
+        ident.save(str(ident_path), "secret")
+        monkeypatch.setattr(uxsp, "PublicCard", FakePublicCard)
+        run_cli(monkeypatch, ["live", "session", "--identity", str(ident_path), "--peer", str(r_card)], passwords=["secret"])
+        run_cli(monkeypatch, ["live", "voice", "--identity", str(ident_path), "--peer", str(r_card)], passwords=["secret"])

@@ -9,6 +9,11 @@ build/
 # Coverage
 coverage/
 .nyc_output/
+.coverage
+.coverage.*
+
+# Tarballs
+*.tgz
 
 # Logs
 *.log

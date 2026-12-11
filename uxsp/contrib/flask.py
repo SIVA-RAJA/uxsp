@@ -316,6 +316,8 @@ def protect_route(
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             if not hasattr(g, "uxsp_encrypted"):
                 raise RuntimeError("@protect_route decorator requires UXSPFlaskMiddleware to be installed.")
+            if not g.uxsp_encrypted:
+                return jsonify({"error": "UXSP Encryption Required"}), 400
             g.uxsp_force_encrypt = True
             return func(*args, **kwargs)
 

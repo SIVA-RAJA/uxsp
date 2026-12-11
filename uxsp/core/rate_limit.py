@@ -653,10 +653,11 @@ class AsyncGuardedHandshake:
 
         is_uxsp_hello = hello.get("type") == "UXSP-HELLO"
         has_supported_version = isinstance(hello.get("supported_versions"), list) and any(
-            v in ("1", 1) for v in hello.get("supported_versions", [])
+            not isinstance(v, bool) and v in ("1", "1.0", "1.1", "1.2", 1)
+            for v in hello.get("supported_versions", [])
         )
 
-        if not ((is_uxsp_hello and has_supported_version) or hello.get("v") == 1):
+        if not ((is_uxsp_hello and has_supported_version) or (not isinstance(hello.get("v"), bool) and hello.get("v") == 1)):
             raise ValueError("Invalid HELLO format or version.")
 
         nonce = hello.get("n") or hello.get("session_id")
@@ -665,11 +666,11 @@ class AsyncGuardedHandshake:
 
         if self._nonce_store is not None:
             from uxsp.core.handshake import HandshakeExpiredError
-            if not await self._nonce_store.mark_used(f"hello:{hello.get('session_id')}", ttl_seconds=90):
+            sid = hello.get("session_id")
+            if isinstance(sid, str) and sid and await self._nonce_store.is_seen(f"hello:{sid}"):
                 raise HandshakeExpiredError("Replay attack detected: hello message already processed.")  # pragma: no cover
             if await self._nonce_store.is_seen(nonce):
                 raise ValueError("Replay detected: nonce already seen.")
-            await self._nonce_store.mark_used(nonce)
 
         from uxsp.core.nonce import NonceStore
 
@@ -678,10 +679,19 @@ class AsyncGuardedHandshake:
             def is_seen(self, nonce: str) -> bool: return False
             def cleanup(self) -> int: return 0
 
-        return Handshake.respond(
+        hs = Handshake.respond(
             responder=self._responder,
             hello=hello,
             initiator_card=initiator_card,
             nonce_store=DummyStore(),
             config=config,
         )
+
+        if self._nonce_store is not None:
+            from uxsp.core.handshake import HandshakeExpiredError
+            sid = hello.get("session_id")
+            if isinstance(sid, str) and sid and not await self._nonce_store.mark_used(f"hello:{sid}", ttl_seconds=90):
+                raise HandshakeExpiredError("Replay attack detected: hello message already processed.")  # pragma: no cover
+            await self._nonce_store.mark_used(nonce)
+
+        return hs
