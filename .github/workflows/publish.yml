@@ -41,8 +41,19 @@ jobs:
         run: |
           bandit -c pyproject.toml -r uxsp/
 
+  prepare-liboqs:
+    name: Prepare liboqs C Library
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup liboqs
+        uses: ./.github/actions/setup-liboqs
+
   test:
     name: Test (Python ${{ matrix.python-version }})
+    needs: [ prepare-liboqs ]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -53,37 +64,8 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      - name: Cache liboqs C library
-        id: cache-liboqs
-        uses: actions/cache@v4
-        with:
-          path: ~/liboqs-install
-          key: ${{ runner.os }}-liboqs-main-v1
-          restore-keys: |
-            ${{ runner.os }}-liboqs-main-
-
-      - name: Compile and Install liboqs (if cache miss)
-        if: steps.cache-liboqs.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build git libssl-dev
-          git clone --depth=1 https://github.com/open-quantum-safe/liboqs.git
-          cd liboqs
-          mkdir build && cd build
-          cmake -GNinja -DOQS_USE_OPENSSL=ON -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_PREFIX=$HOME/liboqs-install ..
-          ninja
-          ninja install
-
-      - name: Discover and Export liboqs paths
-        run: |
-          SO_PATH=$(find $HOME/liboqs-install -name "liboqs.so" | head -n 1)
-          if [ -z "$SO_PATH" ]; then
-            echo "Error: liboqs.so not found in $HOME/liboqs-install"
-            exit 1
-          fi
-          echo "Successfully discovered liboqs.so at: $SO_PATH"
-          echo "LIBOQS_INSTALL_PATH=$SO_PATH" >> $GITHUB_ENV
-          echo "LD_LIBRARY_PATH=$(dirname $SO_PATH):$LD_LIBRARY_PATH" >> $GITHUB_ENV
+      - name: Setup liboqs (from cache)
+        uses: ./.github/actions/setup-liboqs
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5

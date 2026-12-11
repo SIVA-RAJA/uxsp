@@ -1,0 +1,47 @@
+name: Setup liboqs C library
+description: Restores cached liboqs C library or compiles it once if missing, and exports LIBOQS_INSTALL_PATH and LD_LIBRARY_PATH.
+
+inputs:
+  build-if-missing:
+    description: Whether to compile liboqs on a cache miss
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Cache liboqs C library
+      id: cache-liboqs
+      uses: actions/cache@v4
+      with:
+        path: ~/liboqs-install
+        key: ${{ runner.os }}-liboqs-main-v2
+        restore-keys: |
+          ${{ runner.os }}-liboqs-main-
+
+    - name: Compile and Install liboqs (if cache miss)
+      if: steps.cache-liboqs.outputs.cache-hit != 'true' && inputs.build-if-missing == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake ninja-build git libssl-dev
+        git clone --depth=1 https://github.com/open-quantum-safe/liboqs.git /tmp/liboqs-src
+        cmake -S /tmp/liboqs-src -B /tmp/liboqs-build -GNinja \
+          -DOQS_USE_OPENSSL=ON \
+          -DBUILD_SHARED_LIBS=ON \
+          -DCMAKE_INSTALL_PREFIX="$HOME/liboqs-install"
+        ninja -C /tmp/liboqs-build
+        ninja -C /tmp/liboqs-build install
+        rm -rf /tmp/liboqs-src /tmp/liboqs-build
+
+    - name: Discover and Export liboqs paths
+      shell: bash
+      run: |
+        SO_PATH=$(find "$HOME/liboqs-install" -name "liboqs.so" | head -n 1)
+        if [ -z "$SO_PATH" ]; then
+          echo "Error: liboqs.so not found in $HOME/liboqs-install"
+          exit 1
+        fi
+        echo "Successfully discovered liboqs.so at: $SO_PATH"
+        echo "LIBOQS_INSTALL_PATH=$SO_PATH" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$(dirname "$SO_PATH"):${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"

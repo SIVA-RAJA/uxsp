@@ -1,0 +1,20 @@
+name: Warm liboqs Cache
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/actions/setup-liboqs/**'
+      - '.github/workflows/liboqs-cache.yml'
+  workflow_dispatch:
+
+jobs:
+  build-liboqs:
+    name: Build & Cache liboqs C Library
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup liboqs
+        uses: ./.github/actions/setup-liboqs
